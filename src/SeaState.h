@@ -6,8 +6,8 @@
 //      have and how long they are. A stronger wind and a longer fetch make a taller, longer, faster sea (JONSWAP, Hasselmann 1973).
 //   2. DISPERSION: a deep-water wave of wave number k travels at omega = sqrt(g k). Long waves are fast, short ones slow. This ties
 //      the speed of a wave to its length: it is not a free setting.
-//   3. The energy is spread over many wavelengths and directions. The table the shader draws (WaterWaves::BuildSea) is that
-//      spectrum cut into bands, one Gerstner wave per band.
+//   3. The energy is spread over many wavelengths and directions. The sea the water draws (SeaSpectrum.h, made into waves by
+//      the FFT cascades of OceanGpu.h) is that spectrum.
 //
 // Units: metres, seconds, radians. Wind speed is measured 10 m above the water, like a weather report.
 #include <algorithm>

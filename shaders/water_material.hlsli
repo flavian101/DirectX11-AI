@@ -14,9 +14,9 @@ cbuffer WaterMaterial : register(b4) {
     float4 waterMeshInfo;       // x = LOD distance, y = size of one grid cell at the finest level, z = tallest possible wave (6 sigma of the sea)
     float4 waterWind;           // xy = unit direction the waves travel toward (XZ)
     float4 waterMirror;         // x = 1 when this body has a mirror image bound to t3 this frame, yzw unused
-    float4 waterShore;          // x = 1 when this body's depth map is bound to t15, y = shore wave strength (0 = waves identical everywhere), z = swash, w = shelter (0 = off)
+    float4 waterShore;          // x = 1 when this body's depth map is bound to t15, yzw unused (the shore settings return with roadmap O6 and O7)
     float4 waterSeaPatch;       // xyz = size in metres of the three sea cascades' patches (OceanGpu::PatchSize), w = unused
-    float4 waterFoam2;          // x = foam bubble scale, y = seconds crest foam lingers, zw unused
+    float4 waterFoam2;          // x = foam bubble scale, yzw unused (the trail of foam behind a crest returns with roadmap O8)
 };
 
 // How deep the water is under each point of the body: a map baked on the CPU from the terrain (src/WaterShore.h),

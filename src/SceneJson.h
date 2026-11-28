@@ -62,9 +62,9 @@ NLOHMANN_DEFINE_TYPE_NON_INTRUSIVE_WITH_DEFAULT(SurfaceSettings, baseColor, alph
                                                 emissiveIntensity)
 // (WaterSettings::debugView and ::wireframe are debug-only and deliberately not listed.)
 NLOHMANN_DEFINE_TYPE_NON_INTRUSIVE_WITH_DEFAULT(UnderwaterSettings, custom, shallowColor, deepColor, visibility, colorDepth, lightDepth, brightness, nightBrightness, sunGlow, startDistance, surfaceMirror)
-NLOHMANN_DEFINE_TYPE_NON_INTRUSIVE_WITH_DEFAULT(WaterSettings, shoreWaves, swash, height, size, sizeZ, color, alpha, shallowColor, absorption, fadeDistance,
-                                                foamDistance, foamStrength, foamScale, foamTrail, shoreShelter,
-                                                directionalSpread, choppiness, waveCount, swell, swellAngle, swellLength, waveGroups, waveSeed, detailNormal, detailScale, detailDistance,
+NLOHMANN_DEFINE_TYPE_NON_INTRUSIVE_WITH_DEFAULT(WaterSettings, height, size, sizeZ, color, alpha, shallowColor, absorption, fadeDistance,
+                                                foamDistance, foamStrength, foamScale,
+                                                choppiness, waveSeed, detailNormal, detailScale, detailDistance,
                                                 reflectivity, reflectionMode, reflectionDistortion, refraction, scatter,
                                                 glintStrength, glintSharpness, crestFoam, crestFoamThreshold,
                                                 meshDetail, lodDistance, frustumCulling, underwater, foamIntensity, waveScale)   // (WaterSettings::debugView and ::wireframe are debug-only and deliberately not listed.)

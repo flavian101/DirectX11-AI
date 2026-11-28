@@ -25,9 +25,9 @@ struct WaterMaterialCB {
 	XMFLOAT4 meshInfo;       // LOD distance, finest grid cell size, tallest possible wave (6 sigma), unused
 	XMFLOAT4 wind;           // xy = unit direction the waves travel toward
 	XMFLOAT4 mirror;         // x = a mirror image is bound for this body this frame, yzw unused
-	XMFLOAT4 shore;          // x = a depth map is bound (t15), y = shore wave strength, z = swash, w = unused
+	XMFLOAT4 shore;          // x = a depth map is bound (t15), yzw unused (the shore settings return with O6 and O7)
 	XMFLOAT4 seaPatch;       // xyz = patch size in metres of the three sea cascades, w unused
-	XMFLOAT4 foam2;          // x = foam bubble scale, y = seconds crest foam lingers, zw unused
+	XMFLOAT4 foam2;          // x = foam bubble scale, yzw unused (the trail of foam behind a crest returns with the foam simulation, O8)
 };
 static_assert(sizeof(WaterMaterialCB) % 16 == 0, "constant buffers must be a multiple of 16 bytes");
 
@@ -173,7 +173,9 @@ void Water::EnsureMesh()
 {
 	// The finest cell should be small enough to show waves up to about 2.5 times the base frequency (3 cells per wavelength),
 	// or the shader fades them out: so a bigger body gets more tiles, not bigger cells (WaterMesh::ChooseTileGrid).
-	const float targetCell = std::clamp(6.2831853f / (3.0f * 2.5f * WaterWaves::kBaseFrequency), 0.5f, 2.0f);
+	// The finest grid cell: about 1.4 m, a third of a 4.2 m wave and a seventh of the 10 m wavelength the mesh must still carry; the sea reads the maps at the
+	// mip that matches whatever the cell is (shaders/ocean.hlsli), so a coarser mesh simply sees a smoother sea.
+	const float targetCell = std::clamp(6.2831853f / (3.0f * 2.5f * 0.6f), 0.5f, 2.0f);
 	const WaterMesh::TileGrid grid = WaterMesh::ChooseTileGrid(ExtentX(), ExtentZ(), gridBuilt_ ? builtGrid_.shapeClass : -1,
 																			   kCellsPerTile[std::clamp(settings_.meshDetail, 0, 2)], targetCell);
 	if (gridBuilt_ && grid == builtGrid_ && settings_.meshDetail == builtMeshDetail_ && renderable_) return;
@@ -302,9 +304,9 @@ void Water::UploadMaterial(bool mirrored) const
 					   static_cast<float>(static_cast<int>(settings_.debugView)) };
 	block.meshInfo = { settings_.lodDistance, cellSize, seaBound_, 0.0f };
 	block.wind = { std::cos(windRadians), std::sin(windRadians), 0.0f, 0.0f };
-	block.shore = { depthView_ ? 1.0f : 0.0f, settings_.shoreWaves, settings_.swash, settings_.shoreShelter };
+	block.shore = { depthView_ ? 1.0f : 0.0f, 0.0f, 0.0f, 0.0f };   // (the shore settings return with roadmap O6 and O7)
 	block.seaPatch = { seaPatch_[0], seaPatch_[1], seaPatch_[2], 0.0f };
-	block.foam2 = { settings_.foamScale, settings_.foamTrail, 0.0f, 0.0f };
+	block.foam2 = { settings_.foamScale, 0.0f, 0.0f, 0.0f };
 	block.mirror = { mirrored ? 1.0f : 0.0f, 0.0f, 0.0f, 0.0f };
 	renderable_->SetMaterialBlock(&block, sizeof(block));
 }

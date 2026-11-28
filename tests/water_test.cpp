@@ -1,12 +1,12 @@
-// Unit tests for src/WaterWaves.h and src/WaterMesh.h. No Direct3D, no framework: a failed CHECK prints and the program exits 1.
+// Unit tests for src/WaterMesh.h, WaterShore.h and the weather settings. No Direct3D, no framework: a failed CHECK prints and the program exits 1.
 //  - tile index lists: watertight, right winding, full area, and the border keeps every vertex (so neighbouring tiles at
 //    different levels of detail can never crack apart)
 //  - the tile grid chosen for a body's proportions
-//  - the wave table: the height-at-a-position inversion, no folding at full choppiness, and the exact normal/Jacobian the
-//    pixel shader uses against a finite-difference normal of the real displaced surface
+//  - the shore depth map, the sea connectivity and the tile growth the water needs from the ground
+//  (The waves themselves are tested with the sea: sea_spectrum_test, ocean_fft_test, ocean_sea_test and the ocean_gpu_* tests.)
+#include "SeaState.h"
 #include "WaterMesh.h"
 #include "WaterShore.h"
-#include "WaterWaves.h"
 #include "Weather.h"
 #include <algorithm>
 #include <cmath>
@@ -87,140 +87,6 @@ static void TestTileGrid()
 		if (aspect < 1.0f) aspect = 1.0f / aspect;
 		CHECK(aspect < 1.45f);
 	}
-}
-
-// The surface point that rests at (x, z), in double precision (finite differences need it).
-struct V3 { double x, y, z; };
-static V3 Surface(const WaterWaves::Table& t, double x, double z, double time)
-{
-	double dx = 0, dy = 0, dz = 0;
-	for (int i = 0; i < t.count; ++i) {
-		const auto& w = t.waves[i];
-		const double phase = w.k * (w.dirX * x + w.dirZ * z) + w.omega * time + w.phase0;
-		dx += w.steepness * w.amplitude * std::cos(phase) * w.dirX;
-		dz += w.steepness * w.amplitude * std::cos(phase) * w.dirZ;
-		dy += w.amplitude * std::sin(phase);
-	}
-	return { x + dx, dy, z + dz };
-}
-
-static void TestWaves()
-{
-	std::uint32_t seed = 12345;
-	WaterWaves::Params p;
-	p.choppiness = 0.9f; p.count = 8;
-	WaterWaves::Table table = WaterWaves::Build(p);
-
-	// HeightAt: the point that ends up at (x, z) started elsewhere; the fixed-point inversion must find it (within 2 cm here).
-	for (int n = 0; n < 2000; ++n) {
-		const float x = Random01(seed) * 200.0f - 100.0f, z = Random01(seed) * 200.0f - 100.0f, time = Random01(seed) * 100.0f;
-		const float height = WaterWaves::HeightAt(table, x, z, time);
-		float rx = x, rz = z, dx, dy, dz;
-		for (int it = 0; it < 200; ++it) { WaterWaves::Displacement(table, rx, rz, time, dx, dy, dz); rx = x - dx; rz = z - dz; }
-		WaterWaves::Displacement(table, rx, rz, time, dx, dy, dz);
-		CHECK(std::fabs(dy - height) < 0.02f);
-		CHECK(std::fabs(height) <= table.heightBound + 1e-4f);
-	}
-
-	// At choppiness 1 the surface must never fold over itself: the Jacobian stays positive.
-	p.choppiness = 1.0f;
-	table = WaterWaves::Build(p);
-	for (int n = 0; n < 20000; ++n) {
-		const double x = Random01(seed) * 200.0, z = Random01(seed) * 200.0, time = Random01(seed) * 100.0;
-		double sxx = 0, sxz = 0, szz = 0;
-		for (int i = 0; i < table.count; ++i) {
-			const auto& w = table.waves[i];
-			const double s = std::sin(w.k * (w.dirX * x + w.dirZ * z) + w.omega * time + w.phase0);
-			const double q = w.steepness * w.amplitude * w.k * s;
-			sxx += q * w.dirX * w.dirX; sxz += q * w.dirX * w.dirZ; szz += q * w.dirZ * w.dirZ;
-		}
-		CHECK((1 - sxx) * (1 - szz) - sxz * sxz > 0.0);
-	}
-
-	// The pixel shader's normal and Jacobian (shaders/waves.hlsli, EvaluateWaveShading without the distance fade),
-	// against the cross product of finite differences of the actual displaced surface.
-	p.choppiness = 0.8f; p.windDegrees = 70.0f;
-	table = WaterWaves::Build(p);
-	const double e = 1e-4;
-	for (int n = 0; n < 3000; ++n) {
-		const double x = Random01(seed) * 200.0 - 100.0, z = Random01(seed) * 200.0 - 100.0, time = Random01(seed) * 100.0;
-		double cx = 0, cz = 0, sxx = 0, sxz = 0, szz = 0;
-		for (int i = 0; i < table.count; ++i) {
-			const auto& w = table.waves[i];
-			const double phase = w.k * (w.dirX * x + w.dirZ * z) + w.omega * time + w.phase0, s = std::sin(phase), c = std::cos(phase), ka = w.k * w.amplitude;
-			cx += ka * w.dirX * c; cz += ka * w.dirZ * c;
-			const double q = w.steepness * ka * s;
-			sxx += q * w.dirX * w.dirX; sxz += q * w.dirX * w.dirZ; szz += q * w.dirZ * w.dirZ;
-		}
-		V3 shaderNormal = { -cx * (1 - szz) - cz * sxz, (1 - sxx) * (1 - szz) - sxz * sxz, -cz * (1 - sxx) - cx * sxz };
-		const double jacobian = shaderNormal.y;
-		const double length = std::sqrt(shaderNormal.x * shaderNormal.x + shaderNormal.y * shaderNormal.y + shaderNormal.z * shaderNormal.z);
-		shaderNormal = { shaderNormal.x / length, shaderNormal.y / length, shaderNormal.z / length };
-
-		const V3 a = Surface(table, x + e, z, time), b = Surface(table, x - e, z, time);
-		const V3 c = Surface(table, x, z + e, time), d = Surface(table, x, z - e, time);
-		const V3 tx = { (a.x - b.x) / (2 * e), (a.y - b.y) / (2 * e), (a.z - b.z) / (2 * e) };
-		const V3 tz = { (c.x - d.x) / (2 * e), (c.y - d.y) / (2 * e), (c.z - d.z) / (2 * e) };
-		V3 n3 = { tz.y * tx.z - tz.z * tx.y, tz.z * tx.x - tz.x * tx.z, tz.x * tx.y - tz.y * tx.x };   // cross(tz, tx)
-		const double nl = std::sqrt(n3.x * n3.x + n3.y * n3.y + n3.z * n3.z);
-		n3 = { n3.x / nl, n3.y / nl, n3.z / nl };
-		CHECK(std::fabs(n3.x - shaderNormal.x) + std::fabs(n3.y - shaderNormal.y) + std::fabs(n3.z - shaderNormal.z) < 1e-4);
-		CHECK(n3.y > 0.0);                                                       // the normal points up
-		CHECK(std::fabs((tx.x * tz.z - tx.z * tz.x) - jacobian) < 1e-4);         // its Y IS the area scale of the surface map
-	}
-}
-
-static void TestShoaling()
-{
-	const float k = 0.6f, a = 0.35f;
-	CHECK(WaterWaves::ShoalAmplitude(a, k, 0.3f, 0.0f) == a);                       // strength 0: the open-water wave, exactly
-	CHECK(std::fabs(WaterWaves::ShoalAmplitude(a, k, 60.0f, 1.0f) - a) < 0.01f * a);  // deep water: practically untouched
-	CHECK(WaterWaves::ShoalAmplitude(a, k, 3.0f, 1.0f) > a * 1.1f);                  // reaching shallows: taller
-	CHECK(WaterWaves::ShoalAmplitude(a, k, 0.0f, 1.0f) == 0.0f);                     // at the waterline: nothing left
-	CHECK(WaterWaves::ShoalAmplitude(a, k, -2.0f, 1.0f) == 0.0f);                    // over dry land: nothing
-	float previous = 0.0f;
-	int rises = 0, falls = 0;
-	for (float depth = 0.0f; depth <= 40.0f; depth += 0.05f) {
-		const float shoaled = WaterWaves::ShoalAmplitude(a, k, depth, 1.0f);
-		CHECK(shoaled >= 0.0f);
-		CHECK(shoaled <= WaterWaves::kBreakRatio * depth + 1e-5f);                   // a wave is never taller than the water allows
-		CHECK(std::fabs(shoaled - previous) < 0.05f);                                // no jumps: smooth in depth
-		if (shoaled > previous + 1e-6f) ++rises; else if (shoaled < previous - 1e-6f) ++falls;
-		previous = shoaled;
-	}
-	CHECK(rises > 0 && falls > 0);   // it rises coming in from deep water, peaks, then falls toward the shore
-	// The strength knob is continuous: a hair above 0 is a hair away from the open-water wave, and no strength can exceed
-	// the growth cap or go negative.
-	for (float depth : { 0.4f, 1.0f, 3.0f, 12.0f }) {
-		CHECK(std::fabs(WaterWaves::ShoalAmplitude(a, k, depth, 0.001f) - a) < 0.01f);
-		for (float strength = 0.0f; strength <= 1.0f; strength += 0.1f) {
-			const float value = WaterWaves::ShoalAmplitude(a, k, depth, strength);
-			CHECK(value >= 0.0f && value <= a * (1.0f + WaterWaves::kShoalGrowth) + 1e-5f);
-		}
-	}
-
-	// The whole surface: over a slope that rises to a beach, the displaced surface is never far below the ground.
-	WaterWaves::Params p;
-	p.shoreWaves = 1.0f;
-	const WaterWaves::Table table = WaterWaves::Build(p);
-	CHECK(table.heightBound > WaterWaves::Build(WaterWaves::Params{}).heightBound);   // room for waves that grow
-	std::uint32_t state = 7u;
-	for (int i = 0; i < 2000; ++i) {
-		const float rx = Random01(state) * 40.0f - 5.0f;       // rest position along the slope
-		const float depth = std::max(0.0f, 0.1f * (30.0f - rx));   // a beach: 3 units deep at x = 0, dry at x = 30
-		float dx, dy, dz;
-		WaterWaves::Displacement(table, rx, 0.0f, Random01(state) * 50.0f, dx, dy, dz, depth, 1.0f);
-		CHECK(std::fabs(dy) <= table.count * WaterWaves::kBreakRatio * depth + 1e-4f);
-	}
-	// With depths that are deep everywhere, the shore-aware height is the open-water height to within a couple of percent.
-	float worst = 0.0f;
-	for (int i = 0; i < 200; ++i) {
-		const float x = Random01(state) * 100.0f, z = Random01(state) * 100.0f, t = Random01(state) * 30.0f;
-		const float open = WaterWaves::HeightAt(table, x, z, t);
-		const float near = WaterWaves::HeightAtShore(table, x, z, t, 1.0f, [](float, float) { return 80.0f; });
-		worst = std::max(worst, std::fabs(open - near));
-	}
-	CHECK(worst < 0.03f * table.heightBound);
 }
 
 // S2: the ocean is the part of the water below sea level that is JOINED to the open sea. A hollow with a rim all round it is dry; cut a channel to the
@@ -340,90 +206,6 @@ static void TestMaxDepthIn()
 	CHECK(WaterShore::DepthField().MaxDepthIn(-1.0f, 1.0f, -1.0f, 1.0f) == WaterShore::kDeepWater);   // no map: deep
 }
 
-// The sea table (lessons 34, 63): whatever the settings, the table must be safe (no fold-over, bounds that hold), repeatable,
-// and shaped as promised (wind waves first, swell longer, groups only turn waves down).
-static void TestSeaTable()
-{
-	std::uint32_t seed = 777;
-	for (int round = 0; round < 300; ++round) {
-		WaterWaves::Params p;
-		p.windSpeed = Random01(seed) * 30.0f;
-		p.fetch = Random01(seed) < 0.4f ? 0.0f : 200.0f + Random01(seed) * 20000.0f;
-		p.depth = Random01(seed) < 0.7f ? 0.0f : 2.0f + Random01(seed) * 200.0f;
-		p.heightScale = 0.25f + Random01(seed) * 3.0f;
-		p.windDegrees = Random01(seed) * 360.0f;
-		p.spread = Random01(seed);
-		p.choppiness = Random01(seed);
-		p.count = 2 + static_cast<int>(Random01(seed) * 10.99f);
-		p.swell = Random01(seed) < 0.3f ? 0.0f : Random01(seed);
-		p.swellAngle = Random01(seed) * 180.0f - 90.0f;
-		p.swellLength = 1.5f + Random01(seed) * 4.0f;
-		p.groups = Random01(seed) < 0.3f ? 0.0f : Random01(seed) * 0.9f;
-		p.seed = static_cast<std::uint32_t>(Random01(seed) * 1000.0f);
-		p.shoreWaves = Random01(seed) < 0.5f ? 0.0f : Random01(seed);
-		const WaterWaves::Table t = WaterWaves::Build(p);
-
-		CHECK(t.count == std::clamp(p.count, 1, WaterWaves::kMaxWaves));
-		// Every wave is well formed.
-		float sumQKA = 0.0f, tallest = 0.0f;
-		for (int i = 0; i < t.count; ++i) {
-			const auto& w = t.waves[i];
-			CHECK(std::fabs(w.dirX * w.dirX + w.dirZ * w.dirZ - 1.0f) < 1e-4f);
-			CHECK(w.k > 0.0f && w.amplitude > 0.0f && w.omega > 0.0f);
-			CHECK(w.steepness >= 0.0f && w.steepness <= 1.0f + 1e-6f);
-			sumQKA += w.steepness * w.k * w.amplitude;
-			tallest += w.amplitude;
-		}
-		// No fold-over: the sum of Q*k*a never passes the choppiness setting.
-		CHECK(sumQKA <= p.choppiness + 1e-4f);
-		CHECK(t.heightBound >= tallest - 1e-4f);
-		// The bounds hold, wave groups included, at random places and times.
-		for (int n = 0; n < 40; ++n) {
-			const float x = Random01(seed) * 400.0f - 200.0f, z = Random01(seed) * 400.0f - 200.0f, time = Random01(seed) * 200.0f;
-			float dx, dy, dz;
-			WaterWaves::Displacement(t, x, z, time, dx, dy, dz);
-			CHECK(std::fabs(dy) <= t.heightBound + 1e-4f);
-			CHECK(std::hypot(dx, dz) <= t.heightBound + 1e-4f);
-			const float group = WaterWaves::GroupFactor(t, x, z, time);
-			CHECK(group <= 1.0f + 1e-6f && group >= 1.0f - t.groupStrength - 1e-6f);
-		}
-		// Repeatable: the same settings make the same sea; another seed makes another one (unless there is a single wave).
-		const WaterWaves::Table again = WaterWaves::Build(p);
-		CHECK(again.count == t.count && again.waves[0].k == t.waves[0].k && again.waves[t.count - 1].phase0 == t.waves[t.count - 1].phase0);
-	}
-	{
-		WaterWaves::Params a, b;
-		b.seed = 2;
-		CHECK(WaterWaves::Build(a).waves[1].phase0 != WaterWaves::Build(b).waves[1].phase0);
-	}
-	// Wave groups: with the strength at 0 the factor is exactly 1; otherwise it averages about 1 - strength / 2.
-	{
-		WaterWaves::Params p;
-		p.groups = 0.6f;
-		const WaterWaves::Table t = WaterWaves::Build(p);
-		double sum = 0.0;
-		const int n = 20000;
-		for (int i = 0; i < n; ++i) sum += WaterWaves::GroupFactor(t, Random01(seed) * 2000.0f, Random01(seed) * 2000.0f, Random01(seed) * 500.0f);
-		CHECK(std::fabs(sum / n - (1.0 - 0.6 / 2.0)) < 0.03);
-		p.groups = 0.0f;
-		CHECK(WaterWaves::GroupFactor(WaterWaves::Build(p), 12.0f, 34.0f, 5.0f) == 1.0f);
-	}
-	// The CPU height still inverts correctly with groups and a swell on, at the sharpest choppiness.
-	{
-		WaterWaves::Params p;
-		p.choppiness = 0.9f; p.count = 8; p.swell = 0.7f; p.groups = 0.5f;
-		const WaterWaves::Table t = WaterWaves::Build(p);
-		for (int n = 0; n < 1000; ++n) {
-			const float x = Random01(seed) * 200.0f - 100.0f, z = Random01(seed) * 200.0f - 100.0f, time = Random01(seed) * 100.0f;
-			const float height = WaterWaves::HeightAt(t, x, z, time);
-			float rx = x, rz = z, dx, dy, dz;
-			for (int it = 0; it < 200; ++it) { WaterWaves::Displacement(t, rx, rz, time, dx, dy, dz); rx = x - dx; rz = z - dz; }
-			WaterWaves::Displacement(t, rx, rz, time, dx, dy, dz);
-			CHECK(std::fabs(dy - height) < 0.02f);
-		}
-	}
-}
-
 // The tile count grows with the body so the finest cell stays small (lesson 34); the old behaviour stays the default.
 static void TestTileGrowth()
 {
@@ -526,72 +308,6 @@ static void TestShoreDirections()
 	}
 }
 
-// Waves running away from a nearby shore are turned down; waves running toward it, or far from any shore, are not.
-static void TestShelter()
-{
-	WaterWaves::Params p;
-	p.windDegrees = 0.0f;   // the waves travel toward +x
-	p.count = 6; p.choppiness = 0.6f; p.spread = 0.5f;
-	const WaterWaves::Table table = WaterWaves::Build(p);
-	std::uint32_t seed = 31337;
-	auto rms = [&](float towardX, float shelter, float depth) {
-		WaterWaves::ShoreSample shore;
-		shore.depth = depth; shore.towardX = towardX;
-		double sum = 0.0;
-		std::uint32_t local = 99;
-		const int n = 3000;
-		for (int i = 0; i < n; ++i) {
-			const float x = Random01(local) * 300.0f, z = Random01(local) * 300.0f, time = Random01(local) * 60.0f;
-			float dx, dy, dz;
-			WaterWaves::Displacement(table, x, z, time, dx, dy, dz, shore, 0.0f, shelter);
-			sum += static_cast<double>(dy) * dy;
-		}
-		(void)seed;
-		return std::sqrt(sum / n);
-	};
-	const double open = rms(0.0f, 0.0f, 1.0f);
-	// Land ahead (+x): the waves run toward it: untouched.
-	CHECK(std::fabs(rms(1.0f, 0.8f, 1.0f) - open) < 0.03 * open);
-	// Land behind (-x): the waves run away from it: clearly lower.
-	CHECK(rms(-1.0f, 0.8f, 1.0f) < 0.75 * open);
-	// Land to the side: the waves neither approach nor leave: nearly untouched (the spread sends some off-axis).
-	WaterWaves::ShoreSample side;
-	side.depth = 1.0f; side.towardZ = 1.0f;
-	float a, b, c, d, e, f;
-	WaterWaves::Displacement(table, 10.0f, 20.0f, 3.0f, a, b, c, side, 0.0f, 0.8f);
-	WaterWaves::Displacement(table, 10.0f, 20.0f, 3.0f, d, e, f, side, 0.0f, 0.0f);
-	CHECK(std::fabs(b - e) < 0.35f * table.heightBound);
-	// Far from any shore (deep water): shelter changes nothing, even with land "behind".
-	CHECK(std::fabs(rms(-1.0f, 0.8f, 1000.0f) - open) < 1e-6);
-	// Off means off.
-	CHECK(std::fabs(rms(-1.0f, 0.0f, 1.0f) - open) < 1e-9);
-	// The factor stays in range, and the bounds still hold in the lee.
-	for (int i = 0; i < table.count; ++i) {
-		for (float depth : { 0.0f, 0.5f, 3.0f, 30.0f })
-			for (float toward : { -1.0f, -0.4f, 0.0f, 0.7f, 1.0f }) {
-				WaterWaves::ShoreSample shore; shore.depth = depth; shore.towardX = toward;
-				const float f2 = WaterWaves::ShelterFactor(table.waves[i], shore, 1.0f);
-				CHECK(f2 >= 0.05f - 1e-6f && f2 <= 1.0f + 1e-6f);
-			}
-	}
-	for (int n = 0; n < 500; ++n) {
-		WaterWaves::ShoreSample shore; shore.depth = 0.5f; shore.towardX = -1.0f;
-		float dx, dy, dz;
-		WaterWaves::Displacement(table, Random01(seed) * 200.0f, Random01(seed) * 200.0f, Random01(seed) * 50.0f, dx, dy, dz, shore, 1.0f, 1.0f);
-		CHECK(std::fabs(dy) <= table.heightBound + 1e-4f);
-	}
-	// HeightAtShore with a shore direction still inverts correctly.
-	for (int n = 0; n < 300; ++n) {
-		const float x = Random01(seed) * 100.0f, z = Random01(seed) * 100.0f, time = Random01(seed) * 40.0f;
-		WaterWaves::ShoreSample shore; shore.depth = 2.0f; shore.towardX = -0.8f; shore.towardZ = 0.3f;
-		const float height = WaterWaves::HeightAtShore(table, x, z, time, 1.0f, 0.7f, [&](float, float) { return shore; });
-		float rx = x, rz = z, dx, dy, dz;
-		for (int it = 0; it < 200; ++it) { WaterWaves::Displacement(table, rx, rz, time, dx, dy, dz, shore, 1.0f, 0.7f); rx = x - dx; rz = z - dz; }
-		WaterWaves::Displacement(table, rx, rz, time, dx, dy, dz, shore, 1.0f, 0.7f);
-		CHECK(std::fabs(dy - height) < 0.02f);
-	}
-}
-
 // The scene wind's limits.
 static void TestWeather()
 {
@@ -610,14 +326,10 @@ int main()
 {
 	TestTileIndices();
 	TestTileGrid();
-	TestWaves();
-	TestShoaling();
 	TestShoreMap();
 	TestSeaConnectivity();
-	TestSeaTable();
 	TestTileGrowth();
 	TestShoreDirections();
-	TestShelter();
 	TestWeather();
 	TestMaxDepthIn();
 	if (g_failures == 0) std::printf("water tests: all passed\n");

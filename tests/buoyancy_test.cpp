@@ -1,7 +1,7 @@
 // Tests for the pure maths of lesson 33: the hull mask's outline and the floating plane fit and spring.
 #include "Buoyancy.h"
 #include "HullMask.h"
-#include "WaterWaves.h"
+#include "OceanSea.h"
 #include <cstdio>
 #include <cstdlib>
 
@@ -128,25 +128,31 @@ static void TestRotation()
     CHECK(Near(m[0], 1.0f) && Near(m[4], 1.0f) && Near(m[8], 1.0f));
 }
 
-// The whole loop of Model::StepFloating with the REAL wave maths: sample the sea at 9 points under a hull, fit a plane, let
-// springs follow it. The boat must stay close to the surface, lean no more than the waves do, and never blow up.
+// The whole loop of Model::StepFloating with the REAL sea (the CPU mirror of the FFT sea, OceanSea.h): sample the sea at 9 points under a hull,
+// fit a plane, let springs follow it. The boat must stay close to the surface, lean no more than the waves do, and never blow up.
 static void TestFloatingOnRealWaves()
 {
-    WaterWaves::Params params;
-    params.count = 8; params.choppiness = 0.8f;   // the wind sea at its default wind (8 m/s)
-    const WaterWaves::Table table = WaterWaves::Build(params);
+    SeaSpectrum::Settings settings;   // the wind sea at its default wind: a fresh breeze, 8 m/s
+    settings.windSpeed = 8.0;
+    settings.windRadians = 0.35;
+    settings.seed = 1;
+    OceanSea::Sea sea;
+    sea.Build(settings);
+    const float sigma = static_cast<float>(sea.Sigma());   // the standard deviation of the sea's height; the significant wave height is 4 sigma
+    const float significantHeight = 4.0f * sigma;
     const float hullHalfLength = 2.0f, hullHalfWidth = 0.7f, draft = 0.3f;
     Buoyancy::Spring heave, slopeX, slopeZ;
     float worstMiss = 0.0f, worstSlope = 0.0f;
     const float yaw = 0.9f, c = std::cos(yaw), s = std::sin(yaw);
     for (int frame = 0; frame < 60 * 40; ++frame) {
         const float time = frame / 60.0f;
+        sea.Update(time);   // once a frame, whatever the number of samples
         const float cx = 20.0f + 0.5f * time, cz = -7.0f;   // drifting slowly
         std::vector<Buoyancy::Sample> samples;
         for (int gx = -1; gx <= 1; ++gx) for (int gz = -1; gz <= 1; ++gz) {
             const float lx = gx * hullHalfLength * 0.7f, lz = gz * hullHalfWidth * 0.7f;
             const float x = cx + lx * c - lz * s, z = cz + lx * s + lz * c;
-            samples.push_back({ x, z, WaterWaves::HeightAt(table, x, z, time) });
+            samples.push_back({ x, z, static_cast<float>(sea.HeightAt(x, z)) });
         }
         const Buoyancy::Plane plane = Buoyancy::FitPlane(samples);
         if (frame == 0) { heave.Snap(plane.mean - draft); slopeX.Snap(plane.slopeX); slopeZ.Snap(plane.slopeZ); }
@@ -156,13 +162,15 @@ static void TestFloatingOnRealWaves()
             slopeZ.Step(plane.slopeZ, 3.0f, 0.6f, 1.0f / 60.0f);
         }
         // How far is the keel from where it should be (water at the centre minus the draft)?
-        const float centreWater = WaterWaves::HeightAt(table, cx, cz, time);
+        const float centreWater = static_cast<float>(sea.HeightAt(cx, cz));
         worstMiss = (std::max)(worstMiss, std::abs((heave.value + draft) - centreWater));
         worstSlope = (std::max)(worstSlope, std::sqrt(slopeX.value * slopeX.value + slopeZ.value * slopeZ.value));
         CHECK(std::isfinite(heave.value) && std::isfinite(slopeX.value) && std::isfinite(slopeZ.value));
     }
-    CHECK(worstMiss < 0.5f);    // never further from the water than the tallest wave (0.5)
-    CHECK(worstSlope < 1.0f);   // never leans more than 45 degrees: the sea here is gentle
+    std::printf("  floating: significant height %.2f m, worst miss %.3f m, steepest lean %.3f\n", significantHeight, worstMiss, worstSlope);
+    CHECK(sigma > 0.1f);
+    CHECK(worstMiss < 0.5f * significantHeight);   // the keel stays within half the significant wave height of the water at the hull's centre
+    CHECK(worstSlope < 1.0f);          // never leans more than 45 degrees: the sea here is gentle
 }
 
 int main()

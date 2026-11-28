@@ -21,8 +21,7 @@ static void TestDefaults()
 	clamped.Clamp();
 	for (Group g : kAllGroups) CHECK(!clamped.GroupModified(g, d));
 	CHECK(clamped.height == 0.0f && clamped.size == d.size && clamped.sizeZ == d.sizeZ);
-	CHECK(d.waveCount == WaterWaves::kMaxWaves);   // an ocean uses every wave the table has
-	CHECK(d.shoreWaves == 1.0f && d.swell > 0.0f);   // swells that shoal, break and wash up the beach
+	CHECK(d.choppiness > 0.0f && d.choppiness <= 1.0f);   // a sea with crests
 	CHECK(d.foamIntensity == 1.0f && d.waveScale == 1.0f);
 }
 
@@ -36,14 +35,14 @@ static void TestModified()
 		{ Group::Appearance, "colour", [](WaterSettings& s) { s.color.x += 0.2f; } },
 		{ Group::Appearance, "alpha", [](WaterSettings& s) { s.alpha = 0.3f; } },
 		{ Group::Waves, "height", [](WaterSettings& s) { s.waveScale += 0.3f; } },
-		{ Group::Waves, "swell", [](WaterSettings& s) { s.swell = 0.1f; } },
+		{ Group::Waves, "choppiness", [](WaterSettings& s) { s.choppiness = 0.1f; } },
 		{ Group::Waves, "seed", [](WaterSettings& s) { s.waveSeed += 7; } },
 		{ Group::Reflection, "mode", [](WaterSettings& s) { s.reflectionMode = ReflectionMode::Sky; } },
 		{ Group::Refraction, "amount", [](WaterSettings& s) { s.refraction += 0.05f; } },
 		{ Group::Lighting, "glint", [](WaterSettings& s) { s.glintStrength = 2.5f; } },
 		{ Group::Foam, "master", [](WaterSettings& s) { s.foamIntensity = 0.2f; } },
 		{ Group::Foam, "crest", [](WaterSettings& s) { s.crestFoam = 0.9f; } },
-		{ Group::Shoreline, "swash", [](WaterSettings& s) { s.swash += 0.5f; } },
+		{ Group::Shoreline, "edge softness", [](WaterSettings& s) { s.fadeDistance += 1.0f; } },
 		{ Group::Performance, "culling", [](WaterSettings& s) { s.frustumCulling = !s.frustumCulling; } },
 		{ Group::Underwater, "visibility", [](WaterSettings& s) { s.underwater.visibility += 5.0f; } },
 		{ Group::Underwater, "colour", [](WaterSettings& s) { s.underwater.deepColor[1] += 0.1f; } },
@@ -92,7 +91,7 @@ static void TestPreset()
 	WaterSettings source = WaterSettings::Defaults();
 	source.color = { 0.06f, 0.14f, 0.07f }; source.alpha = 0.92f; source.absorption = 1.2f;
 	source.waveScale = 2.0f; source.foamIntensity = 1.7f; source.reflectivity = 0.4f; source.glintStrength = 2.0f;
-	source.shoreWaves = 0.2f; source.underwater.custom = true; source.underwater.visibility = 4.0f;
+	source.fadeDistance = 6.0f; source.underwater.custom = true; source.underwater.visibility = 4.0f;
 	source.height = 99.0f; source.size = 1500.0f; source.meshDetail = 0;
 
 	WaterSettings target = WaterSettings::Defaults();
@@ -102,7 +101,7 @@ static void TestPreset()
 	// It took the look...
 	CHECK(target.color.x == source.color.x && target.alpha == source.alpha && target.absorption == source.absorption);
 	CHECK(target.waveScale == 2.0f && target.foamIntensity == 1.7f && target.reflectivity == 0.4f && target.glintStrength == 2.0f);
-	CHECK(target.shoreWaves == 0.2f && target.underwater.custom && target.underwater.visibility == 4.0f);
+	CHECK(target.fadeDistance == 6.0f && target.underwater.custom && target.underwater.visibility == 4.0f);
 	for (Group g : { Group::Appearance, Group::Waves, Group::Reflection, Group::Refraction, Group::Lighting, Group::Foam, Group::Shoreline, Group::Underwater })
 		CHECK(!target.GroupModified(g, source));
 	// ...and left everything that is the ocean's own.
@@ -132,8 +131,7 @@ static void TestWaveScale()
 
 	WaterSettings a, b;
 	b.waveScale = 2.0f;
-	CHECK(b.WaveParams().heightScale == 2.0f && a.WaveParams().heightScale == 1.0f);
-	CHECK(b.WaveParams().seed == a.WaveParams().seed && b.WaveParams().count == a.WaveParams().count);   // nothing else moves
+	CHECK(b.waveSeed == a.waveSeed && b.choppiness == a.choppiness);   // nothing else moves
 
 	// It belongs to the Waves section: reset, the changed-mark and presets all see it.
 	const WaterSettings defaults = WaterSettings::Defaults();
@@ -144,14 +142,14 @@ static void TestWaveScale()
 	CHECK(changed.waveScale == 1.0f);
 }
 
-// Every number WaveParams hands to the wave table comes from the settings.
-static void TestWaveParams()
+// The two other wave settings stay in their ranges: choppiness 0..1, the seed 0..9999.
+static void TestWaveSettingsClamp()
 {
 	WaterSettings s;
-	s.directionalSpread = 0.3f; s.choppiness = 0.2f; s.waveCount = 9; s.swell = 0.4f; s.swellAngle = -20.0f; s.swellLength = 3.0f; s.waveGroups = 0.6f; s.waveSeed = 77;
-	const WaterWaves::Params p = s.WaveParams();
-	CHECK(p.spread == 0.3f && p.choppiness == 0.2f && p.count == 9 && p.swell == 0.4f && p.swellAngle == -20.0f);
-	CHECK(p.swellLength == 3.0f && p.groups == 0.6f && p.seed == 77u);
+	s.choppiness = 3.0f; s.waveSeed = -5; s.Clamp();
+	CHECK(s.choppiness == 1.0f && s.waveSeed == 0);
+	s.choppiness = -1.0f; s.waveSeed = 99999; s.Clamp();
+	CHECK(s.choppiness == 0.0f && s.waveSeed == 9999);
 }
 
 int main()
@@ -162,7 +160,7 @@ int main()
 	TestPreset();
 	TestFoamIntensity();
 	TestWaveScale();
-	TestWaveParams();
+	TestWaveSettingsClamp();
 	if (failures) { std::printf("%d check(s) failed\n", failures); return 1; }
 	std::printf("water settings tests: all passed\n");
 	return 0;

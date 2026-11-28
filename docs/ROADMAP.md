@@ -65,7 +65,7 @@ Checked against Epic's documentation for the Water plugin:
 | **Single Layer Water**: a physically based shading model with scattering and absorption coefficients, roughness, specular and a normal; the usual water material blends **two tiled normal maps panning in different directions**. | GGX specular with roughness, absorption and scattering as coefficients, two scrolling normal maps (O3 to O5). |
 
 Waves "bashing the island" are **not simulated**. Engines fake it from the depth: waves grow in shallow water, break, and a swash line slides on the beach.
-Your `shoreWaves` / `swash` / `shoreShelter` already follow that idea; they are replaced by a real shore-wave model, swash and a foam simulation (O6 to O8). Particles are for spray, later. They are not
+Your old `shoreWaves` / `swash` / `shoreShelter` followed that idea; they were removed with the wave table (O2) and are replaced by a real shore-wave model, swash and a foam simulation (O6 to O8). Particles are for spray, later. They are not
 why the water looks wrong.
 
 ## 3. Decisions
@@ -255,7 +255,7 @@ change checked with DXC.
   - Tests: `tests/sea_spectrum_test.cpp`
   - Acceptance (for `[x]`): nothing to see on its own; it is accepted with O2. (The tests check: height agrees with `SeaState`; the amplitudes make a real sea; no energy outside a band; the same seed is the
     same sea; a stronger wind is taller; down-wind beats cross-wind; shallow water holds less and slower long waves.)
-- **O2** `[ ]` FFT cascades, on the GPU with an exact CPU mirror (D7)
+- **O2** `[~]` FFT cascades, on the GPU with an exact CPU mirror (D7)
   - Done so far: `src/OceanFFT.h`, pure: a radix-2 2-D inverse FFT; the time step giving height, choppy displacement, slopes and the Jacobian of the displacement for one band; `Surface::HeightAt` (periodic,
     bilinear) and `SeaHeightAt` (the bands added): this is the CPU mirror and the GPU's reference. Checked: a single wave moves at exactly omega / k toward +k, deep or shallow; the sea is real, periodic and has the
     spectrum's variance; the slopes are exact; the Jacobian is 1 with no choppiness, falls as it grows and goes negative where a storm folds.
@@ -292,13 +292,15 @@ change checked with DXC.
   - Also done (G6c, found in the editor): at choppiness 1 with a height scale of 3.34 the surface folded over itself nearly everywhere, covered the water in foam and fell to about 8 FPS. Two fixes: the height scale now
     exaggerates **height only** (the sideways push is as big as the height it comes from, so `Water` passes choppiness / max(height scale, 1) to the maps), and the foam pattern, the costliest code in the pixel shader, is
     computed only where its bubbles are big enough to show (the rest of the foam was already an even cover). To judge: the Performance panel's Water pass time at choppiness 0.55 and 1, and with foam intensity 0.
-  - Interim, until the milestone closes: the per-wave shoaling, shelter, wave groups and swash lift are gone with the Gerstner functions, and the **foam trail** (crest foam lingering behind a crest) is off, because
-    it read the sea at earlier times (back with O8). The Waves panel's wave count, swell, swell angle, swell length, wave groups, shelter, directional spread, swash and foam-trail sliders do nothing now (height scale,
-    seed and choppiness work). They go, with `WaterWaves.h` and its test, in the clean-up step that closes O2.
+  - Also done (G7, the clean-up that closes the item): `src/WaterWaves.h` is deleted (the 16-slot Gerstner table, its shoaling, shelter and group functions, its height bound), with the two 16-wave arrays and the group
+    info of the shader's constant buffer (already gone), the shader's `waves.hlsli`, and the tests of that table (the wave and shoaling tests in `water_test`, the table half of `sea_state_test`; `buoyancy_test` now floats
+    a hull on the CPU mirror, `OceanSea`). The settings that only the table used are removed, from `WaterSettings`, its sections, the scene file macro and the editor: wave count, swell, swell angle, swell length, wave
+    groups, directional spread, shelter, shore waves, swash and foam trail. What is left of the waves is the wind (the scene's), **height scale**, **choppiness** and **seed**. An old scene that still carries the removed
+    keys opens, the keys ignored. Interim, until O6 to O8: the shore is the soft limit of `OceanSea::ShoreFactor`, the foam trail behind a crest is off, and the water does not run up the beach.
   - Editor check to do (G6b): the sea moves and has no visible tile pattern over a few kilometres; choppiness 0 gives rounded waves and 1 sharp crests; the horizon is calm (no crawling or shimmer); waves flatten
     toward a beach and the water stays put at the waterline (no gaps or spikes between water and terrain); a boat floats at the height of the surface it sits on (no floating above or sinking in by more than the
     choppy sideways shift in a storm).
-  - Still to do: the clean-up that closes O2 (delete `WaterWaves.h`, its test, the dead settings and their editor controls and scene fields), and the foam and shore items that replace the interim ones (O6 to O8).
+  - Still to do: the editor check above (boats floating on the surface they sit on, the shore with no gaps) before the item can be `[x]`; the shore, run-up and foam items that replace the interim ones are O6 to O8.
   - Tests: `tests/ocean_fft_test.cpp`, `tests/ocean_gpu_pack_test.cpp`, `tests/ocean_gpu_fft_test.cpp`, `tests/ocean_gpu_assemble_test.cpp`, `tests/ocean_sea_test.cpp`
   - Acceptance: the CPU and GPU heights agree at test points; boats still float; over 4 km there is no repeating pattern; the straight surf bars and the "structures drifting" are gone.
 - **O3** `[ ]` A microfacet BRDF whose roughness comes from unresolved wave slope (D11)
@@ -319,7 +321,7 @@ change checked with DXC.
 - **O6** `[ ]` Waves coming ashore (D9)
   - What: `ShoreWaves.h`, pure: (a) **dispersion with depth**, w squared = g k tanh(k d), so the wavelength shortens as the water shallows; (b) **shoaling**, height growing with falling depth; (c) **refraction**, the
     wave direction turning toward the shore with Snell's law from the depth gradient (S1); (d) **breaking**, height limited by the breaker index times the depth, spilling on gentle beaches and plunging on steep ones;
-    (e) the **surf zone**, where height stays proportional to depth behind the break. Replaces `shoreWaves`, `shoreShelter` and the old shore height envelope.
+    (e) the **surf zone**, where height stays proportional to depth behind the break. Replaces the interim soft limit of the shore height (`OceanSea::ShoreFactor`).
   - Tests: `tests/shore_waves_test.cpp`
   - Acceptance: in deep water the speed is sqrt(g / k) and in shallow water sqrt(g d); the period never changes; a crest at an angle to the shore ends up closer to parallel; height never exceeds the breaker limit; in the editor the waves
     shorten, bend to follow the coast and break in a line that follows the depth contour, on a straight beach and around an island.

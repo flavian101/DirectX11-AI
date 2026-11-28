@@ -5,7 +5,6 @@
 // There is ONE kind of water: the ocean (roadmap M0, T2). Lakes, ponds, rivers and swamps were removed; each of them needs its own
 // design and returns later on the same foundation. The defaults below ARE the ocean: there is no "type" and no preset to start from.
 #include "UnderwaterLook.h"
-#include "WaterWaves.h"
 #include "Weather.h"
 #include <DirectXMath.h>
 #include <algorithm>
@@ -23,10 +22,6 @@ enum class WaterDebugView : int { Off = 0, Normals = 1, Depth = 2, Foam = 3, Fre
 constexpr int kWaterLodCount = 4;   // level 0 = every vertex; each next level keeps fewer (the tile interior thins out, the border never does)
 
 struct WaterSettings {
-	// --- the shore: how the water reacts to the ground under it (needs a terrain) ---
-	float shoreWaves = 1.0f;      // 0 = waves identical everywhere; 1 = they grow in shallow water, then break and die at the shore
-	float swash = 0.6f;           // how far the waterline (foam and the see-through edge) slides up and down the beach with each wave
-
 	// --- surface ---
 	float height = 0.0f;          // world Y of the water plane = sea level (kept in sync with the editor transform)
 	float size = 2000.0f;         // width: the plane's extent along X. TEMPORARY: the camera-centred ocean (roadmap S5) removes the size
@@ -42,19 +37,12 @@ struct WaterSettings {
 	float foamDistance = 1.0f;    // width of the shoreline foam band, in depth units
 	float foamStrength = 0.9f;
 	float foamScale = 1.0f;       // size of the bubbles: larger = finer bubbles (lesson 37)
-	float foamTrail = 1.8f;       // seconds the foam of a breaking crest lingers behind it (0 = only while it is breaking)
 	float foamIntensity = 1.0f;   // MASTER foam control (lesson 43): scales the shoreline foam and the crest foam together. 0 = no foam at all
 
-	// --- waves: what the scene's WIND makes (lesson 63). The wind speed and the fetch decide how tall and how long the waves are ---
-	float waveScale = 1.0f;       // an artist's exaggeration of the wave HEIGHT (1 = what the wind makes); wavelengths and speeds do not change
-	float directionalSpread = 0.7f;   // 0 = all waves run with the wind (a clean swell), 1 = waves from every which way
-	float choppiness = 0.55f;     // 0 = rounded sine waves, 1 = sharp crests and wide troughs
-	int waveCount = 16;           // 2..16 waves summed (WaterWaves::kMaxWaves). Fewer = cheaper and simpler
-	float swell = 0.5f;           // 0 = none; 1 = a swell nearly as tall as the biggest wind wave
-	float swellAngle = 35.0f;     // degrees from the wind: where the swell comes from
-	float swellLength = 2.5f;     // the swell's wavelength as a multiple of the biggest wind wave's
-	float waveGroups = 0.4f;      // 0 = the same waves everywhere; 1 = patches of calm and rough water that drift
-	float shoreShelter = 0.8f;    // 0 = off; 1 = waves running AWAY from a nearby shore (the lee of an island) nearly vanish
+	// --- waves: what the scene's WIND makes (lessons 63 and 64 to 72). The wind speed and its direction decide how tall, how long and which way the
+	// waves go: the sea is a spectrum (SeaSpectrum.h) made into waves by FFT cascades on the GPU (OceanGpu.h) and, for boats, on the CPU (OceanSea.h) ---
+	float waveScale = 1.0f;       // an artist's exaggeration of the wave HEIGHT (1 = what the wind makes); wavelengths, speeds and the sharpness of the crests do not change
+	float choppiness = 0.55f;     // 0 = rounded waves, 1 = sharp crests and wide troughs (the crests of a rough sea fold over and break into foam)
 	int waveSeed = 1;             // another seed = another sea with the same character
 	float detailNormal = 0.5f;    // strength of the small ripples on top of the waves (0 = off, saves pixel work)
 	float detailScale = 0.8f;     // ripples per world unit
@@ -80,13 +68,10 @@ struct WaterSettings {
 	WaterDebugView debugView = WaterDebugView::Off;
 	bool wireframe = false;       // draw the mesh as wires: shows the level-of-detail tiles
 
-	static constexpr float kFoamScaleMin = 0.3f, kFoamScaleMax = 3.0f, kFoamTrailMax = 4.0f, kFoamIntensityMax = 2.0f;
-	static constexpr float kSwashMax = 1.5f;
+	static constexpr float kFoamScaleMin = 0.3f, kFoamScaleMax = 3.0f, kFoamIntensityMax = 2.0f;
 	static constexpr float kHeightMin = -100.0f, kHeightMax = 200.0f;
 	static constexpr float kSizeMin = 2.0f, kSizeMax = 2000.0f;
 	static constexpr float kWaveScaleMin = 0.25f, kWaveScaleMax = 8.0f;
-	static constexpr int kWaveCountMin = 2, kWaveCountMax = WaterWaves::kMaxWaves;
-	static constexpr float kSwellLengthMin = 1.5f, kSwellLengthMax = 6.0f, kWaveGroupsMax = 0.9f;
 	static constexpr float kDetailMax = 2.0f, kDetailScaleMin = 0.1f, kDetailScaleMax = 4.0f;
 	static constexpr float kDetailDistanceMin = 10.0f, kDetailDistanceMax = 500.0f;
 	static constexpr float kGlintMax = 3.0f;
@@ -101,7 +86,6 @@ struct WaterSettings {
 	static constexpr float kLodDistanceMin = 10.0f, kLodDistanceMax = 1000.0f;
 
 	void Clamp();
-	WaterWaves::Params WaveParams() const;
 
 	// ---- The sections of the Inspector, as data (lesson 43) ----------------------------------------------------------
 	// Which setting belongs to which section is written down ONCE, in VisitGroup. Resetting a section, marking the ones that
@@ -124,11 +108,8 @@ inline void WaterSettings::Clamp()
 	height = std::clamp(height, kHeightMin, kHeightMax);
 	size = std::clamp(size, kSizeMin, kSizeMax);
 	sizeZ = std::clamp(sizeZ, kSizeMin, kSizeMax);
-	shoreWaves = clamp01(shoreWaves);
 	underwater.Clamp();
-	swash = std::clamp(swash, 0.0f, kSwashMax);
 	foamScale = std::clamp(foamScale, kFoamScaleMin, kFoamScaleMax);
-	foamTrail = std::clamp(foamTrail, 0.0f, kFoamTrailMax);
 	foamIntensity = std::clamp(foamIntensity, 0.0f, kFoamIntensityMax);
 	color = { clamp01(color.x), clamp01(color.y), clamp01(color.z) };
 	alpha = std::clamp(alpha, 0.05f, 1.0f);
@@ -142,15 +123,8 @@ inline void WaterSettings::Clamp()
 	refraction = std::clamp(refraction, 0.0f, kRefractionMax);
 	scatter = std::clamp(scatter, 0.0f, kScatterMax);
 	waveScale = std::clamp(waveScale, kWaveScaleMin, kWaveScaleMax);
-	directionalSpread = clamp01(directionalSpread);
 	choppiness = clamp01(choppiness);
-	waveCount = std::clamp(waveCount, kWaveCountMin, kWaveCountMax);
-	swell = clamp01(swell);
-	swellAngle = std::clamp(swellAngle, -90.0f, 90.0f);
-	swellLength = std::clamp(swellLength, kSwellLengthMin, kSwellLengthMax);
-	waveGroups = std::clamp(waveGroups, 0.0f, kWaveGroupsMax);
 	waveSeed = std::clamp(waveSeed, 0, 9999);
-	shoreShelter = clamp01(shoreShelter);
 	detailNormal = std::clamp(detailNormal, 0.0f, kDetailMax);
 	detailScale = std::clamp(detailScale, kDetailScaleMin, kDetailScaleMax);
 	detailDistance = std::clamp(detailDistance, kDetailDistanceMin, kDetailDistanceMax);
@@ -162,21 +136,6 @@ inline void WaterSettings::Clamp()
 	meshDetail = std::clamp(meshDetail, 0, kMeshDetailMax);
 	lodDistance = std::clamp(lodDistance, kLodDistanceMin, kLodDistanceMax);
 	debugView = static_cast<WaterDebugView>(std::clamp(static_cast<int>(debugView), 0, 6));
-}
-
-inline WaterWaves::Params WaterSettings::WaveParams() const
-{
-	WaterWaves::Params p;
-	p.spread = directionalSpread;
-	p.choppiness = choppiness;
-	p.count = waveCount;
-	p.swell = swell;
-	p.swellAngle = swellAngle;
-	p.swellLength = swellLength;
-	p.groups = waveGroups;
-	p.seed = static_cast<std::uint32_t>(waveSeed);
-	p.heightScale = waveScale;   // the sea is what the wind makes: the author's scale only exaggerates the height (Water adds the wind and the fetch)
-	return p;
 }
 
 // ---- Groups ---------------------------------------------------------------------------------------------------------------
@@ -200,18 +159,17 @@ inline void WaterSettings::VisitGroup(Group group, Self& a, const WaterSettings&
 	switch (group) {
 	case Group::Appearance:  WATER_FIELD(color); WATER_FIELD(alpha); WATER_FIELD(shallowColor); WATER_FIELD(absorption); break;
 	case Group::Waves:
-		WATER_FIELD(waveScale); WATER_FIELD(directionalSpread); WATER_FIELD(choppiness); WATER_FIELD(waveCount);
-		WATER_FIELD(swell); WATER_FIELD(swellAngle); WATER_FIELD(swellLength); WATER_FIELD(waveGroups); WATER_FIELD(waveSeed);
+		WATER_FIELD(waveScale); WATER_FIELD(choppiness); WATER_FIELD(waveSeed);
 		WATER_FIELD(detailNormal); WATER_FIELD(detailScale); WATER_FIELD(detailDistance);
 		break;
 	case Group::Reflection:  WATER_FIELD(reflectivity); WATER_FIELD(reflectionMode); WATER_FIELD(reflectionDistortion); break;
 	case Group::Refraction:  WATER_FIELD(refraction); break;
 	case Group::Lighting:    WATER_FIELD(scatter); WATER_FIELD(glintStrength); WATER_FIELD(glintSharpness); break;
 	case Group::Foam:
-		WATER_FIELD(foamIntensity); WATER_FIELD(foamDistance); WATER_FIELD(foamStrength); WATER_FIELD(foamScale); WATER_FIELD(foamTrail);
+		WATER_FIELD(foamIntensity); WATER_FIELD(foamDistance); WATER_FIELD(foamStrength); WATER_FIELD(foamScale);
 		WATER_FIELD(crestFoam); WATER_FIELD(crestFoamThreshold);
 		break;
-	case Group::Shoreline:   WATER_FIELD(fadeDistance); WATER_FIELD(shoreWaves); WATER_FIELD(swash); WATER_FIELD(shoreShelter); break;
+	case Group::Shoreline:   WATER_FIELD(fadeDistance); break;
 	case Group::Performance: WATER_FIELD(meshDetail); WATER_FIELD(lodDistance); WATER_FIELD(frustumCulling); break;
 	case Group::Underwater:  WATER_FIELD(underwater); break;
 	case Group::Count:       break;

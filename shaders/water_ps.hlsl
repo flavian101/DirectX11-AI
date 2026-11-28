@@ -227,7 +227,7 @@ float4 main(PS_IN input) : SV_Target
     //  * crests: where the surface is squeezed together (Jacobian below 1). The trail a crest used to leave behind is gone until the persistent
     //    foam of roadmap O8: it needed the sea at an EARLIER time, which a texture computed for this frame cannot give.
     const float shoreAmount = pow(1.0f - saturate(shoreDepth / max(foamDistance, 0.001f)), 1.3f) * foamStrength;
-    const float breakAmount = breaking * foamStrength * waterShore.y;
+    const float breakAmount = breaking * foamStrength;
     // Jacobian < 1 means the surface is being squeezed together: that is where real waves break.
     float crestAmount = saturate(((1.0f - jacobian) - waterFoamInfo.y) * 5.0f) * waterFoamInfo.x;
     // Any of the three is enough to make foam: combine them as chances (1 - none of them).

@@ -2633,29 +2633,10 @@ void EditorLayer::DrawWaterInspector(Water* water)
             ImGui::TextDisabled("Biggest waves: %.1f m long, %.1f m/s, significant height %.2f m", state.peakWavelength, state.peakSpeed, state.significantHeight);
         }
         changed |= ImGui::SliderFloat("Height", &s.waveScale, WaterSettings::kWaveScaleMin, WaterSettings::kWaveScaleMax, "%.2fx", ImGuiSliderFlags_Logarithmic);
-        decorate(s.waveScale, defaults.waveScale, "Exaggerates every wave's HEIGHT. 1 = exactly what this wind makes. The wavelengths and the speeds do not change: they follow from the wind.");
-        changed |= ImGui::SliderFloat("Direction spread", &s.directionalSpread, 0.0f, 1.0f);
-        ImGui::SetItemTooltip("0 = every wave runs with the wind (a clean swell). 1 = waves cross from many directions.");
-        decorate(s.directionalSpread, defaults.directionalSpread, nullptr);
+        decorate(s.waveScale, defaults.waveScale, "Exaggerates every wave's HEIGHT. 1 = exactly what this wind makes. The wavelengths, the speeds and the sharpness of the crests do not change: they follow from the wind.");
         changed |= ImGui::SliderFloat("Choppiness", &s.choppiness, 0.0f, 1.0f);
-        ImGui::SetItemTooltip("0 = rounded sine waves. 1 = sharp crests and wide troughs (Gerstner waves). Never folds over.");
+        ImGui::SetItemTooltip("0 = rounded waves. 1 = sharp crests and wide troughs: the water is pushed sideways toward the crests.\nIn a rough sea the crests fold over, and that is where the white foam comes from.");
         decorate(s.choppiness, defaults.choppiness, nullptr);
-        changed |= ImGui::SliderInt("Wave count", &s.waveCount, WaterSettings::kWaveCountMin, WaterSettings::kWaveCountMax);
-        ImGui::SetItemTooltip("How many waves are added together. Fewer = cheaper and simpler. Each costs a little in the\nvertex AND pixel shader.");
-        decorate(s.waveCount, defaults.waveCount, nullptr);
-        changed |= ImGui::SliderFloat("Swell", &s.swell, 0.0f, 1.0f);
-        ImGui::SetItemTooltip("Long, low waves from their own direction under the small ones. This is what a boat heaves on.");
-        decorate(s.swell, defaults.swell, nullptr);
-        if (s.swell > 0.0f) {
-            changed |= ImGui::SliderFloat("Swell angle", &s.swellAngle, -90.0f, 90.0f, "%.0f deg from wind");
-            decorate(s.swellAngle, defaults.swellAngle, nullptr);
-            changed |= ImGui::SliderFloat("Swell length", &s.swellLength, WaterSettings::kSwellLengthMin, WaterSettings::kSwellLengthMax, "x %.1f");
-            ImGui::SetItemTooltip("The swell's wavelength as a multiple of the biggest wind wave's.");
-            decorate(s.swellLength, defaults.swellLength, nullptr);
-        }
-        changed |= ImGui::SliderFloat("Wave groups", &s.waveGroups, 0.0f, WaterSettings::kWaveGroupsMax);
-        ImGui::SetItemTooltip("The sea breathes: patches of calm and rough water that drift. Only ever turns waves DOWN,\nso the patches are never taller than the wind makes them.");
-        decorate(s.waveGroups, defaults.waveGroups, nullptr);
         changed |= ImGui::SliderInt("Seed", &s.waveSeed, 0, 9999);
         decorate(s.waveSeed, defaults.waveSeed, nullptr);
         ImGui::SameLine();
@@ -2748,9 +2729,6 @@ void EditorLayer::DrawWaterInspector(Water* water)
         changed |= ImGui::SliderFloat("Threshold", &s.crestFoamThreshold, 0.0f, 1.0f);
         ImGui::SetItemTooltip("Higher = only the very sharpest crests get foam.");
         decorate(s.crestFoamThreshold, defaults.crestFoamThreshold, nullptr);
-        changed |= ImGui::SliderFloat("Trail", &s.foamTrail, 0.0f, WaterSettings::kFoamTrailMax, "%.1f s");
-        ImGui::SetItemTooltip("How long the foam of a breaking crest lingers behind it, thinning out. 0 = only while it breaks (the old look).\nCosts three extra looks at the wave table per foamy pixel, close to the camera only.");
-        decorate(s.foamTrail, defaults.foamTrail, nullptr);
         ImGui::PopID();
     }
 
@@ -2762,15 +2740,6 @@ void EditorLayer::DrawWaterInspector(Water* water)
         ImGui::SetItemTooltip("Depth at which the water becomes fully opaque. Smaller = sharper shoreline.");
         decorate(s.fadeDistance, defaults.fadeDistance, nullptr);
         {   // how the waves meet the shore
-            changed |= ImGui::SliderFloat("Shelter", &s.shoreShelter, 0.0f, 1.0f);
-            ImGui::SetItemTooltip("Waves cannot come from the land. A wave running AWAY from a shore it is close to (the lee of an island,\nthe far bank of a lake) is turned down instead of rising and breaking on a beach it is leaving.\nWaves running toward the shore are untouched. 0 = off (the old look).");
-            decorate(s.shoreShelter, defaults.shoreShelter, nullptr);
-            changed |= ImGui::SliderFloat("Shore waves", &s.shoreWaves, 0.0f, 1.0f);
-            ImGui::SetItemTooltip("How much the waves react to the ground under them. In shallow water they grow taller,\nthen cannot be taller than the water is deep, so they break and die at the waterline.\n0 = identical everywhere (the old look).");
-            decorate(s.shoreWaves, defaults.shoreWaves, nullptr);
-            changed |= ImGui::SliderFloat("Swash", &s.swash, 0.0f, WaterSettings::kSwashMax, "%.2f");
-            ImGui::SetItemTooltip("How far the waterline (foam and the see-through edge) slides up and down the beach with each wave.");
-            decorate(s.swash, defaults.swash, nullptr);
             int mapWidth = 0, mapHeight = 0;
             water->GetShoreMapSize(mapWidth, mapHeight);
             if (water->HasShoreDepth()) ImGui::TextDisabled("Depth map: %d x %d texels. See Advanced > Debug > Shore depth.", mapWidth, mapHeight);

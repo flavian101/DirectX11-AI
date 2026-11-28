@@ -17,11 +17,11 @@ static WaterSettings Busy()
 {
 	WaterSettings s = WaterSettings::Defaults();
 	s.color = { 0.05f, 0.30f, 0.38f }; s.shallowColor = { 0.35f, 0.70f, 0.75f }; s.alpha = 0.7f; s.absorption = 0.9f;
-	s.waveScale = 2.25f; s.waveSeed = 31; s.swellAngle = 41.0f; s.detailNormal = 1.3f;
+	s.waveScale = 2.25f; s.waveSeed = 31; s.choppiness = 0.8f; s.detailNormal = 1.3f;
 	s.reflectivity = 0.6f; s.reflectionMode = ReflectionMode::PlanarFull; s.refraction = 0.09f;
 	s.glintStrength = 2.2f; s.glintSharpness = 300.0f; s.scatter = 1.1f;
-	s.foamIntensity = 1.6f; s.crestFoam = 0.35f; s.foamTrail = 3.0f;
-	s.shoreWaves = 0.25f; s.swash = 1.1f; s.fadeDistance = 6.0f;
+	s.foamIntensity = 1.6f; s.crestFoam = 0.35f;
+	s.fadeDistance = 6.0f;
 	s.underwater.custom = true; s.underwater.visibility = 9.5f; s.underwater.deepColor = { 0.0f, 0.1f, 0.3f };
 	s.height = 17.0f; s.size = 777.0f; s.sizeZ = 55.0f; s.meshDetail = 0;
 	return s;
@@ -35,7 +35,7 @@ static void TestJson()
 	for (const char* key : WaterPreset::NotPartOfALook()) CHECK(!water.contains(key));   // not the place, not the mesh
 	// ...stated here on its own, so the test does not trust the list it is testing:
 	for (const char* key : { "height", "size", "sizeZ", "meshDetail", "lodDistance", "frustumCulling" }) CHECK(!water.contains(key));
-	for (const char* key : { "color", "shallowColor", "alpha", "waveScale", "foamIntensity", "reflectionMode", "underwater", "swash" }) CHECK(water.contains(key));
+	for (const char* key : { "color", "shallowColor", "alpha", "waveScale", "foamIntensity", "reflectionMode", "underwater", "fadeDistance" }) CHECK(water.contains(key));
 
 	WaterSettings back;
 	std::string error;
