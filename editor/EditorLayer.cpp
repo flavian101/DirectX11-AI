@@ -2309,6 +2309,10 @@ void EditorLayer::DrawTerrainWorldInspector(TerrainWorld* world)
         ImGui::DragFloat("Centre Z (m)", &s.pictureCentreZ, 1.0f, -TerrainWorldSettings::kPictureCentreMax, TerrainWorldSettings::kPictureCentreMax, "%.0f");
         commitOnRelease();
         ImGui::SetItemTooltip("Where the middle of the picture is, in world metres. 0, 0 puts the middle of the island at the middle of the world.");
+        float fadePercent = s.pictureEdgeFade * 100.0f;
+        if (ImGui::SliderFloat("Edge fade", &fadePercent, 0.0f, 100.0f, "%.0f%%")) s.pictureEdgeFade = fadePercent / 100.0f;
+        commitOnRelease();
+        ImGui::SetItemTooltip("The world is whole tiles, so it is bigger than the picture. Beyond the picture's edge the ground is the picture mirrored, sinking to the\nlowest ground. 100%% = it reaches the lowest ground exactly at the world's edge, so there is no flat sheet anywhere. Lower = it sinks sooner and the\nrest is flat. 0%% = it does not sink at all.");
         if (!world->StatusMessage().empty()) ImGui::TextColored(ImVec4(1.0f, 0.45f, 0.35f, 1.0f), "%s", world->StatusMessage().c_str());
     } else {
         ImGui::InputInt("Seed", &s.fractal.seed);
@@ -2381,6 +2385,14 @@ void EditorLayer::DrawTerrainWorldInspector(TerrainWorld* world)
         ImGui::TextDisabled("Picture %d x %d px, %d-bit, %.2f m per pixel.", info->widthPixels, info->heightPixels, info->bits, info->metresPerPixel);
         ImGui::TextDisabled("The ground spans %.1f to %.1f m (world Y); %.0f%% of it is below Y = 0; typical slope %.1f degrees.",
                             info->stats.lowest, info->stats.highest, info->shareBelowZero * 100.0, info->stats.MeanSlopeDegrees());
+        if (info->coveredShare < 0.999) {
+            ImGui::TextDisabled("The picture covers %.0f%% of the world. Beyond it the ground is the picture mirrored, sinking to the lowest ground (%.0f m wide at most).",
+                                info->coveredShare * 100.0, info->overhangMetres);
+        }
+        ImGui::TextDisabled("On the mesh (cells of %.1f m) the typical slope is %.1f degrees.", s.grid.metresPerCell, info->slopeAtCellDegrees);
+        if (info->slopeAtCellDegrees > 40.0) {
+            ImGui::TextColored(ImVec4(1.0f, 0.78f, 0.35f, 1.0f), "That is very steep ground. A wider picture (Width) or a lower Relief gives gentler slopes; the picture keeps all its detail either way.");
+        }
         if (info->flat) ImGui::TextColored(ImVec4(1.0f, 0.78f, 0.35f, 1.0f), "Every pixel of this picture has the same level: there is nothing to stretch, so the ground is flat.");
         if (info->cellPixels > 1.0) ImGui::TextDisabled("One cell covers %.1f pixels: the picture is averaged down to the cell, so thin ridges do not turn into stairs.", info->cellPixels);
         if (info->bits == 8) {

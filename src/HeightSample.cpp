@@ -64,6 +64,26 @@ double SampleHeightBicubic(const HeightRaster& raster, double worldX, double wor
     return CatmullRom(rows[0], rows[1], rows[2], rows[3], tz);
 }
 
+namespace {
+// Folds a position (in samples) into 0..last like a ball bouncing between two walls: last + d comes back as last - d, and so on.
+double ReflectIntoRange(double u, double last)
+{
+    if (!(last > 0.0)) return 0.0;
+    const double period = 2.0 * last;
+    double t = std::fmod(u, period);
+    if (t < 0.0) t += period;
+    return t > last ? period - t : t;
+}
+}   // namespace
+
+double SampleHeightMirrored(const HeightRaster& raster, double worldX, double worldZ)
+{
+    if (!raster.IsValid()) return 0.0;
+    const double u = ReflectIntoRange((worldX - raster.originX) / raster.spacingX, static_cast<double>(raster.width - 1));
+    const double v = ReflectIntoRange((worldZ - raster.originZ) / raster.spacingZ, static_cast<double>(raster.height - 1));
+    return SampleHeightBicubic(raster, raster.originX + u * raster.spacingX, raster.originZ + v * raster.spacingZ);
+}
+
 HeightRaster ResampleToSpacing(const HeightRaster& raster, double targetSpacing)
 {
     if (!raster.IsValid() || !(targetSpacing > 0.0)) return raster;

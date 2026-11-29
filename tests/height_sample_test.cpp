@@ -8,6 +8,7 @@
 #include <cstdio>
 #include <cstdlib>
 #include <string>
+#include <vector>
 
 static int g_failures = 0;
 #define CHECK(condition) do { if (!(condition)) { std::printf("FAIL line %d: %s\n", __LINE__, #condition); ++g_failures; } } while (0)
@@ -185,6 +186,51 @@ static void TestTheRealPicture()
     }
 }
 
+// H11: beyond the raster the ground is the raster's MIRROR IMAGE, not its edge repeated.
+static void TestMirrored()
+{
+    const HeightRaster r = RoughRaster(40, 30, 3.0, 100.0, -50.0);
+    const double right = r.originX + r.SizeX(), bottom = r.originZ + r.SizeZ();
+
+    // Inside (and on the edge) it answers exactly as the plain sampler does.
+    bool same = true;
+    for (int i = 0; i < 200; ++i) {
+        const double x = r.originX + (r.SizeX() * ((i * 37) % 200)) / 199.0, z = r.originZ + (r.SizeZ() * ((i * 91) % 200)) / 199.0;
+        if (SampleHeightMirrored(r, x, z) != SampleHeightBicubic(r, x, z)) same = false;
+    }
+    CHECK(same);
+
+    // d metres beyond an edge reads what d metres inside it reads: left, right, top, bottom and the corner (both at once).
+    bool mirror = true;
+    for (double d : { 0.5, 3.0, 17.3, 55.0 }) {
+        const double x = r.originX + 20.0, z = r.originZ + 15.0;
+        if (!Near(SampleHeightMirrored(r, r.originX - d, z), SampleHeightBicubic(r, r.originX + d, z), 1e-9)) mirror = false;
+        if (!Near(SampleHeightMirrored(r, right + d, z), SampleHeightBicubic(r, right - d, z), 1e-9)) mirror = false;
+        if (!Near(SampleHeightMirrored(r, x, r.originZ - d), SampleHeightBicubic(r, x, r.originZ + d), 1e-9)) mirror = false;
+        if (!Near(SampleHeightMirrored(r, x, bottom + d), SampleHeightBicubic(r, x, bottom - d), 1e-9)) mirror = false;
+        if (!Near(SampleHeightMirrored(r, r.originX - d, bottom + d), SampleHeightBicubic(r, r.originX + d, bottom - d), 1e-9)) mirror = false;
+    }
+    CHECK(mirror);
+
+    // No jump at the edge: the two sides meet at the same height.
+    for (double z : { r.originZ + 7.0, r.originZ + 31.4, r.originZ + 60.0 }) {
+        CHECK(Near(SampleHeightMirrored(r, r.originX - 1e-7, z), SampleHeightMirrored(r, r.originX + 1e-7, z), 1e-4));
+        CHECK(Near(SampleHeightMirrored(r, right - 1e-7, z), SampleHeightMirrored(r, right + 1e-7, z), 1e-4));
+    }
+
+    // It never runs out: the pattern repeats every two raster widths (mirror, then the original again).
+    CHECK(Near(SampleHeightMirrored(r, r.originX + 33.3 + 2.0 * r.SizeX(), r.originZ + 9.0), SampleHeightMirrored(r, r.originX + 33.3, r.originZ + 9.0), 1e-9));
+    CHECK(Near(SampleHeightMirrored(r, r.originX + 33.3 - 6.0 * r.SizeX(), r.originZ + 9.0 + 4.0 * r.SizeZ()), SampleHeightMirrored(r, r.originX + 33.3, r.originZ + 9.0), 1e-9));
+
+    // The point of it all: walking straight away from the edge does NOT repeat one height (the old edge-repeat gave exactly that).
+    std::vector<double> away;
+    for (int i = 1; i <= 20; ++i) away.push_back(SampleHeightMirrored(r, r.originX - 2.0 * i, r.originZ + 20.0));
+    int different = 0;
+    for (size_t i = 1; i < away.size(); ++i) if (std::fabs(away[i] - away[i - 1]) > 0.05) ++different;
+    CHECK(different >= 15);
+    CHECK(SampleHeightMirrored(HeightRaster{}, 1.0, 1.0) == 0.0);
+}
+
 int main()
 {
     TestNodesRampAndEdges();
@@ -193,6 +239,7 @@ int main()
     TestResampleBasics();
     TestThinRidge();
     TestTheRealPicture();
+    TestMirrored();
     if (g_failures == 0) std::printf("All height sample tests passed.\n");
     return g_failures == 0 ? 0 : 1;
 }

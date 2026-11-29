@@ -17,6 +17,7 @@ void TerrainWorldSettings::Clamp()
     pictureWidth = std::clamp(pictureWidth, kPictureWidthMin, kPictureWidthMax);
     pictureCentreX = std::clamp(pictureCentreX, -kPictureCentreMax, kPictureCentreMax);
     pictureCentreZ = std::clamp(pictureCentreZ, -kPictureCentreMax, kPictureCentreMax);
+    pictureEdgeFade = std::isfinite(pictureEdgeFade) ? std::clamp(pictureEdgeFade, 0.0f, 1.0f) : 1.0f;   // a number from a damaged file falls back to the default
     bounds.Normalize();
     detail.Clamp();
     look.Clamp();
@@ -86,8 +87,12 @@ void TerrainWorld::BuildSource()
             failed_ = true;   // no ground, no tiles; changing a setting (another picture) tries again
             return;
         }
-        raw = std::make_shared<const RasterHeightSource>(raster, settings_.baseHeight, settings_.heightScale);
         activeBounds_ = WorldBounds::Covering(settings_.grid, raster->originX, raster->originZ, raster->originX + raster->SizeX(), raster->originZ + raster->SizeZ());
+        // The world is whole tiles, the picture is not: the strip between them is mirrored picture sinking to the lowest ground by the world's edge (H11).
+        pictureInfo_.overhangMetres = PictureOverhangMetres(settings_.grid, activeBounds_, *raster);
+        pictureInfo_.coveredShare = PictureCoveredShare(settings_.grid, activeBounds_, *raster);
+        const float fadeMetres = static_cast<float>(pictureInfo_.overhangMetres * static_cast<double>(settings_.pictureEdgeFade));
+        raw = std::make_shared<const RasterHeightSource>(raster, settings_.baseHeight, settings_.heightScale, fadeMetres);
     }
     if (settings_.detail.IsIdentity()) ground_ = raw;
     else ground_ = std::make_shared<const DetailedHeightSource>(raw, settings_.detail, settings_.heightScale);

@@ -15,6 +15,15 @@
 // little beside a very sharp step; that is not clamped. Outside the raster the edge sample repeats. 0 for an invalid raster.
 double SampleHeightBicubic(const HeightRaster& raster, double worldX, double worldZ);
 
+// The same surface, but OUTSIDE the raster's rectangle the ground is the raster's MIRROR IMAGE instead of its edge repeated (roadmap H11).
+// A point d metres beyond an edge reads exactly what the point d metres inside that edge reads, and a point beyond two edges is mirrored in
+// both, over and over (a triangle wave), so it never runs out. Inside the rectangle it answers exactly as SampleHeightBicubic does.
+//
+// WHY NOT REPEAT THE EDGE. Repeating the edge pixel row outward gives every point beyond the edge the SAME height along the line away from
+// it: parallel streaks, and a flat sheet at every corner. Mirroring gives every point its own piece of the picture, so it is real ground
+// with real detail, and it is continuous with the picture at the edge (a mirror image meets its original with the same height).
+double SampleHeightMirrored(const HeightRaster& raster, double worldX, double worldZ);
+
 // A coarser copy whose samples are the AVERAGE of the raster over the area each one stands for (a box one new cell wide, partial pixels
 // weighted by how much of them is covered). The corners stay on the corners, so the copy covers exactly the same area; the new spacing
 // is that area divided by a whole number of cells, which is `targetSpacing` to within half a cell. An axis whose spacing is already

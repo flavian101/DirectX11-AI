@@ -191,6 +191,8 @@ Pure logic first (no Direct3D, built and tested on any compiler), then wired int
 - **H9** `[ ]` Editor check of the whole ground
   - What: import the dark-alien picture, fit it, fly around, sculpt, scatter.
   - Acceptance: flat areas appear only where the file is flat; peaks are rounded and complete; no stairs. Then H1 to H8 can become `[x]`.
+  - Found by this check (editor, 2026-11-28): flat sheets and parallel streaks beyond the picture's edge, which is 75% of the default world. Fixed by H11. Measured with the code as it was:
+    of the cells outside the picture 44.7% were dead flat (24.8% standing above the lowest ground) and 49.8% were smeared streaks.
 
 - **H10** `[~]` The world's look
   - Done: the world has a **sea level** (`seaLevel`, world Y) and a **look** (`TerrainSettings look`) whose sand and snow heights are metres ABOVE THE SEA (`src/WorldLook.h`), so the beach stays at the
@@ -201,6 +203,20 @@ Pure logic first (no Direct3D, built and tested on any compiler), then wired int
     The layer image files cannot be chosen per layer from the editor yet (they are looked up as `assets/Terrain/<Layer>/...`).
   - Tests: `tests/world_material_test.cpp`
   - Acceptance (for `[x]`): the beach sand follows the sea level and not a fixed Y; changing the look changes every loaded tile at once, and tiles that stream in later have it too.
+
+- **H11** `[~]` The ground outside the picture
+  - What: a bounded world is whole tiles, so it is bigger than its picture (the default 1024 m picture straddles four 1024 m tiles because H8 centres it on a grid anchored at the origin: the world is
+    2048 m, the picture a quarter of it). The ground there used to be the picture's edge pixels repeated, which smears every edge row or column outward into parallel streaks and leaves a flat sheet at each
+    corner. Now it is the picture's **mirror image** (`SampleHeightMirrored`: real ground with real detail, the same height as the picture at the edge) that **sinks to the lowest ground** by the
+    world's edge (`RasterHeightSource`'s edge fade, a smoothstep, so it leaves the edge level and arrives level). `PictureOverhangMetres` says how far that is; the world setting `pictureEdgeFade` is the
+    share of it the sinking takes (default 1: the lowest ground is reached exactly at the world's edge, so there is no sheet anywhere; 0: the mirror goes on at full height). The inspector shows how
+    much of the world the picture covers and the slope the mesh really has (the picture's own figure is per pixel, finer and steeper).
+  - Tests: `tests/height_sample_test.cpp`, `tests/world_ground_source_test.cpp`
+  - Acceptance: on the dark-alien picture in the default world, over the cells outside the picture: flat ground standing above the lowest ground 24.8% -> 0.0%; streaks 49.8% -> 1.6%; all flat ground
+    44.7% -> 16.9% (what is left is the picture's own sea basin mirrored, 9.9%, and the end of the fade). With no fade the only flat ground is the picture's own (9.9%, as inside it). Inside the picture the heights are
+    the same as before (checked to a millionth). Three deliberate mutants (the edge repeats again, no fade, a fade that is not smooth) fail the tests.
+  - Not done: the world still straddles four tiles. Making a picture one tile wide fill one tile needs a grid offset or a picture snapped to the grid (see Later fixes); the fade hides the overhang, it does not remove it.
+    The apron sinks to the LOWEST GROUND, so it only goes under the sea if the sea level is above that (the default sea level equals the default lowest ground: set the lowest ground negative, as H8 says).
 
 ### M2. The world owns the sea
 
@@ -350,6 +366,17 @@ change checked with DXC.
 - **I1** `[ ]` Build the scene
   - What: a heightmap island, the sea, a sun and a sky; one scene file; scatter on the island.
   - Acceptance: every contract rule in section 6 holds in the saved and re-opened scene.
+
+### Later fixes
+Problems found while working through the milestones that belong to none of them. They are fixed after the roadmap, in this order of importance.
+
+1. **The tile range clamps the ground** (found with H11). `RasterHeightSource::Height01` holds the ground to 0..1 of the tiles' range, so the cubic's ringing below the picture's lowest level is flattened onto the
+   lowest ground: 2.07% of the points inside the dark-alien picture, up to 3.9 m, which makes the picture's flat sea basin a little wider than the file's. The same cause as H6's "not done" (sculpting cannot
+   go above `baseHeight + heightScale`). Needs a range with headroom, as its own change.
+2. **The grid is anchored at the origin and the picture is centred** (H8). A picture exactly one tile wide covers four tiles, three quarters of them outside it. Choices: a grid offset per world, or snap the
+   picture so its corner meets a tile corner (moves the island's middle off the origin), or a tile count chosen from the picture. H11 hides the overhang; it does not remove it.
+3. **The Metres per cell slider starts at 1.0** while the grid allows 0.25. The dark-alien picture is 0.5 m per pixel at 1024 m wide, so its own resolution is out of reach of the slider. (Measured: 4 m cells
+   keep a mean slope of 44.9 degrees against 54.9 at pixel level, so the cells are not what flattens it; the Width and Relief are.)
 
 ### Not planned yet
 Lakes, ponds, rivers and swamps (they return on the same water info), FFT wave cascades, caustics, wakes and boat interaction, the underwater volume, spray particles, biomes, erosion and generators,

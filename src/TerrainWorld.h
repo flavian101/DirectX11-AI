@@ -37,6 +37,10 @@ struct TerrainWorldSettings {
     static constexpr const char* kDefaultPicturePath = "assets/dark alien/Height Map.png";   // used when picturePath is empty
     float pictureWidth = 1024.0f;
     float pictureCentreX = 0.0f, pictureCentreZ = 0.0f;
+    // A bounded world is whole tiles, so it is usually bigger than the picture. Beyond the picture the ground is the picture's mirror image
+    // sinking to the lowest ground (roadmap H11). This is how much of the way to the world's edge that sinking takes: 1 = it reaches the lowest
+    // ground exactly at the world's edge (no flat sheet anywhere), 0.5 = halfway, 0 = it does not sink at all.
+    float pictureEdgeFade = 1.0f;
     // The edge of the world for the Fractal source: unbounded (endless) unless bounded is set. A bounded fractal world is a
     // rectangle of tiles, which is also how a small test world is made.
     WorldBounds bounds;
