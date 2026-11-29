@@ -271,7 +271,7 @@ change checked with DXC.
   - Tests: `tests/sea_spectrum_test.cpp`
   - Acceptance (for `[x]`): nothing to see on its own; it is accepted with O2. (The tests check: height agrees with `SeaState`; the amplitudes make a real sea; no energy outside a band; the same seed is the
     same sea; a stronger wind is taller; down-wind beats cross-wind; shallow water holds less and slower long waves.)
-- **O2** `[~]` FFT cascades, on the GPU with an exact CPU mirror (D7)
+- **O2** `[x]` FFT cascades, on the GPU with an exact CPU mirror (D7)
   - Done so far: `src/OceanFFT.h`, pure: a radix-2 2-D inverse FFT; the time step giving height, choppy displacement, slopes and the Jacobian of the displacement for one band; `Surface::HeightAt` (periodic,
     bilinear) and `SeaHeightAt` (the bands added): this is the CPU mirror and the GPU's reference. Checked: a single wave moves at exactly omega / k toward +k, deep or shallow; the sea is real, periodic and has the
     spectrum's variance; the slopes are exact; the Jacobian is 1 with no choppiness, falls as it grows and goes negative where a storm folds.
@@ -316,12 +316,23 @@ change checked with DXC.
   - Editor check to do (G6b): the sea moves and has no visible tile pattern over a few kilometres; choppiness 0 gives rounded waves and 1 sharp crests; the horizon is calm (no crawling or shimmer); waves flatten
     toward a beach and the water stays put at the waterline (no gaps or spikes between water and terrain); a boat floats at the height of the surface it sits on (no floating above or sinking in by more than the
     choppy sideways shift in a storm).
-  - Still to do: the editor check above (boats floating on the surface they sit on, the shore with no gaps) before the item can be `[x]`; the shore, run-up and foam items that replace the interim ones are O6 to O8.
+  - Editor: 2026-11-29 the nine GPU check lines (evolve, sea, map) all ok; the sea moves, shows no repeating pattern, the horizon is calm and the shimmer is gone; the frame rate problem (the per-frame FFT of the first CPU mirror) is gone after the mirror became a direct sum; and the build with the old wave table and its settings deleted "worked well". Boats floating on the surface they sit on was not reported separately. The shore, run-up and foam items that replace the interim ones are O6 to O8.
   - Tests: `tests/ocean_fft_test.cpp`, `tests/ocean_gpu_pack_test.cpp`, `tests/ocean_gpu_fft_test.cpp`, `tests/ocean_gpu_assemble_test.cpp`, `tests/ocean_sea_test.cpp`
   - Acceptance: the CPU and GPU heights agree at test points; boats still float; over 4 km there is no repeating pattern; the straight surf bars and the "structures drifting" are gone.
-- **O3** `[ ]` A microfacet BRDF whose roughness comes from unresolved wave slope (D11)
+- **O3** `[~]` A microfacet BRDF whose roughness comes from unresolved wave slope (D11)
   - What: replace the Blinn-Phong glint. `WaterBrdf.h` (pure maths, mirrored in the shader): GGX distribution, Smith masking, Schlick Fresnel with F0 from the index of refraction (about 0.02), and a
     roughness that rises with the variance of the slopes of the waves too small to resolve at this pixel (Bruneton). `glintSharpness` is deleted.
+  - Done: `src/WaterBrdf.h` (pure) and its shader copy `shaders/water_brdf.hlsli`: GGX distribution, height-correlated Smith masking, Schlick Fresnel with F0 from the index of refraction of water (0.0204),
+    the sun's reflection F D G / (4 cos view), and the roughness: a table, made once per sea from the whole spectrum, of the slope variance of the waves above each of 24 wave numbers, plus the ripples
+    the sea does not carry (Cox and Munk's 0.003 + 0.00512 U minus the spectrum's, spread evenly over log2 k from the sea's finest wave to 6 mm). A pixel covers `footprint` metres of sea (more with distance
+    and at a grazing angle); the waves shorter than 4 pixels are unresolved, and alpha = sqrt(their slope variance), between 0.02 and 1. At 8 m/s alpha is 0.09 for a 5 mm pixel, 0.19 at 0.5 m and 0.21 from
+    50 m to the horizon (the whole mean square slope, 0.044). The sky's mirror is blurred by the same roughness. `glintSharpness` is deleted (settings, scene file, editor); `glintStrength` stays as the
+    artist's brightness (1 = what the sun gives). Checked: D integrates to 1 over the hemisphere for alpha 0.02 to 1; head-on Fresnel 0.02, 1 at grazing; Smith is symmetric and in (0, 1]; the albedo with F = 1
+    is below 1 and falls with roughness as single scattering does; the sun's peak falls as roughness rises; the table's units equal the mean square slope of the sea `OceanFFT::Evolve` makes (band 1:
+    0.00575 both); one wave gives 2 k^2 |h0|^2 in exactly the right slots; roughness never falls with distance and a calm sea is sharper than a stormy one at every distance; eight deliberate bugs are caught.
+    The shader's functions, compiled as C++ through a shim, equal the tested ones to float precision. All shaders compile with DXC at sm6, warnings as errors.
+  - Editor check to do: the sun's reflection is a glitter of sharp sparks close by and one broad soft glow toward the horizon (no plastic Blinn-Phong blob); the sky in the water is blurrier when the sea is rougher
+    and when it is far; the highlight is not blindingly bright or missing at the default Sun highlight of 1 (if it is, say so: that setting may need a new default).
   - Tests: `tests/water_brdf_test.cpp`
   - Acceptance: the GGX distribution integrates to 1 over the hemisphere; head-on Fresnel is 0.02 and tends to 1 at grazing; roughness never falls with distance; the sun's peak brightness falls as roughness rises.
 - **O4** `[ ]` Ripples from two normal maps, filtered

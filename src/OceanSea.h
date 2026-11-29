@@ -21,6 +21,7 @@
 // the same x, z can be off by about choppiness * D in the wave's own direction: centimetres in a breeze, up to about a metre in a storm.
 #include "OceanFFT.h"
 #include "SeaSpectrum.h"
+#include "WaterBrdf.h"
 #include <algorithm>
 #include <cmath>
 #include <vector>
@@ -167,11 +168,13 @@ public:
         bands_.clear();
         variance_ = 0.0;
         const std::vector<SeaSpectrum::Band> bands = SeaSpectrum::DefaultBands();
+        std::vector<SeaSpectrum::BandField> fields;
         for (size_t i = 0; i < bands.size(); ++i) {
-            const SeaSpectrum::BandField field = SeaSpectrum::Make(settings, bands[i], static_cast<int>(i));
-            variance_ += SeaSpectrum::RealizedVariance(field);
-            bands_.push_back(SelectModes(field));
+            fields.push_back(SeaSpectrum::Make(settings, bands[i], static_cast<int>(i)));
+            variance_ += SeaSpectrum::RealizedVariance(fields.back());
+            bands_.push_back(SelectModes(fields.back()));
         }
+        slopes_ = WaterBrdf::BuildSlopeTable(fields, settings.windSpeed);   // the roughness of the sea, from the whole spectrum (the kept modes lack the short waves)
         valid_ = false;
     }
     bool IsBuilt() const { return !bands_.empty(); }
@@ -204,8 +207,12 @@ public:
     double HeightBound() const { return kBoundSigmas * Sigma(); }
     static constexpr double kBoundSigmas = 6.0;
 
+    // The slope variance of the waves above each wave number, for the roughness of the sun's reflection (WaterBrdf.h). Fixed by the spectrum: the same at every time.
+    const WaterBrdf::SlopeTable& SlopeTable() const { return slopes_; }
+
 private:
     std::vector<BandModes> bands_;
+    WaterBrdf::SlopeTable slopes_;
     double variance_ = 0.0;
     double time_ = 0.0;
     bool valid_ = false;

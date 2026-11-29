@@ -19,7 +19,7 @@ static WaterSettings Busy()
 	s.color = { 0.05f, 0.30f, 0.38f }; s.shallowColor = { 0.35f, 0.70f, 0.75f }; s.alpha = 0.7f; s.absorption = 0.9f;
 	s.waveScale = 2.25f; s.waveSeed = 31; s.choppiness = 0.8f; s.detailNormal = 1.3f;
 	s.reflectivity = 0.6f; s.reflectionMode = ReflectionMode::PlanarFull; s.refraction = 0.09f;
-	s.glintStrength = 2.2f; s.glintSharpness = 300.0f; s.scatter = 1.1f;
+	s.glintStrength = 2.2f; s.scatter = 1.1f;
 	s.foamIntensity = 1.6f; s.crestFoam = 0.35f;
 	s.fadeDistance = 6.0f;
 	s.underwater.custom = true; s.underwater.visibility = 9.5f; s.underwater.deepColor = { 0.0f, 0.1f, 0.3f };

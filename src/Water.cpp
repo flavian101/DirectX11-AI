@@ -1,4 +1,5 @@
 #include "Water.h"
+#include <cstring>
 #include "Color.h"
 #include "Logger.h"
 #include "Mesh.h"
@@ -18,7 +19,7 @@ namespace {
 struct WaterMaterialCB {
 	XMFLOAT4 deepColor;      // rgb = deep colour (linear), a = opacity of deep water
 	XMFLOAT4 shallowColor;   // rgb = shallow colour (linear), a = refraction strength
-	XMFLOAT4 optics;         // reflectivity, glint strength, glint sharpness, mirror distortion
+	XMFLOAT4 optics;         // reflectivity, sun highlight strength, unused, mirror distortion
 	XMFLOAT4 depth;          // fade distance, foam distance, foam strength, absorption
 	XMFLOAT4 waveInfo;       // unused, detail strength, detail scale, detail fade distance
 	XMFLOAT4 foamInfo;       // crest foam strength, crest foam threshold, scatter strength, debug view
@@ -28,6 +29,8 @@ struct WaterMaterialCB {
 	XMFLOAT4 shore;          // x = a depth map is bound (t15), yzw unused (the shore settings return with O6 and O7)
 	XMFLOAT4 seaPatch;       // xyz = patch size in metres of the three sea cascades, w unused
 	XMFLOAT4 foam2;          // x = foam bubble scale, yzw unused (the trail of foam behind a crest returns with the foam simulation, O8)
+	XMFLOAT4 slopeInfo;      // x = slope variance of the ripples the sea does not carry, y = log2 of the sea's finest wave number, z = log2 of the ripples' end, w unused
+	XMFLOAT4 slopeVariance[6];   // 24 values: the slope variance of the waves above each of 24 wave numbers (WaterBrdf::SlopeTable)
 };
 static_assert(sizeof(WaterMaterialCB) % 16 == 0, "constant buffers must be a multiple of 16 bytes");
 
@@ -297,7 +300,7 @@ void Water::UploadMaterial(bool mirrored) const
 	WaterMaterialCB block{};
 	block.deepColor = { deep.x, deep.y, deep.z, settings_.alpha };
 	block.shallowColor = { shallow.x, shallow.y, shallow.z, settings_.refraction };
-	block.optics = { settings_.reflectivity, settings_.glintStrength, settings_.glintSharpness, settings_.reflectionDistortion };
+	block.optics = { settings_.reflectivity, settings_.glintStrength, 0.0f, settings_.reflectionDistortion };
 	block.depth = { settings_.fadeDistance, settings_.foamDistance, std::min(settings_.foamStrength * settings_.foamIntensity, 1.0f), settings_.absorption };   // (foamIntensity: the master control, lesson 43)
 	block.waveInfo = { 0.0f, settings_.detailNormal, settings_.detailScale, settings_.detailDistance };
 	block.foamInfo = { std::min(settings_.crestFoam * settings_.foamIntensity, 1.0f), settings_.crestFoamThreshold, settings_.scatter,
@@ -307,6 +310,13 @@ void Water::UploadMaterial(bool mirrored) const
 	block.shore = { depthView_ ? 1.0f : 0.0f, 0.0f, 0.0f, 0.0f };   // (the shore settings return with roadmap O6 and O7)
 	block.seaPatch = { seaPatch_[0], seaPatch_[1], seaPatch_[2], 0.0f };
 	block.foam2 = { settings_.foamScale, 0.0f, 0.0f, 0.0f };
+	// The roughness of the sea (WaterBrdf.h): the slope variance of the waves too small to see, tabulated for this wind. The shader reads it by wave number.
+	const WaterBrdf::SlopeTable& slopes = sea_.SlopeTable();
+	block.slopeInfo = { static_cast<float>(slopes.tail), static_cast<float>(slopes.tailLog2KStart), static_cast<float>(slopes.tailLog2KEnd), 0.0f };
+	static_assert(sizeof(block.slopeVariance) == WaterBrdf::kSlopeTableSize * sizeof(float), "24 floats in 6 float4");
+	float flat[WaterBrdf::kSlopeTableSize];
+	for (int i = 0; i < WaterBrdf::kSlopeTableSize; ++i) flat[i] = static_cast<float>(slopes.variance[i]);
+	std::memcpy(block.slopeVariance, flat, sizeof(flat));
 	block.mirror = { mirrored ? 1.0f : 0.0f, 0.0f, 0.0f, 0.0f };
 	renderable_->SetMaterialBlock(&block, sizeof(block));
 }

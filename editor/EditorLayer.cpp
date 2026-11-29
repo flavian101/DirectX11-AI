@@ -2713,10 +2713,8 @@ void EditorLayer::DrawWaterInspector(Water* water)
         ImGui::SetItemTooltip("Light shining through wave crests when you look toward the sun.");
         decorate(s.scatter, defaults.scatter, nullptr);
         changed |= ImGui::SliderFloat("Sun highlight", &s.glintStrength, 0.0f, WaterSettings::kGlintMax);
+        ImGui::SetItemTooltip("How bright the sun's reflection is. How sharp it is comes from the waves: tiny sparks close by, one broad soft glow toward the horizon.");
         decorate(s.glintStrength, defaults.glintStrength, nullptr);
-        changed |= ImGui::SliderFloat("Highlight tightness", &s.glintSharpness, WaterSettings::kSharpnessMin,
-                                      WaterSettings::kSharpnessMax, "%.0f", ImGuiSliderFlags_Logarithmic);
-        decorate(s.glintSharpness, defaults.glintSharpness, nullptr);
         ImGui::PopID();
     }
 

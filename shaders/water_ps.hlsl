@@ -1,4 +1,5 @@
 #include "ocean.hlsli"
+#include "water_brdf.hlsli"
 #include "noise.hlsli"
 
 TextureCube  environmentMap : register(t1);   // the skybox cubemap, bound once per frame by Scene
@@ -63,7 +64,6 @@ float4 main(PS_IN input) : SV_Target
 {
     const float reflectivity   = waterOptics.x;
     const float glintStrength  = waterOptics.y;
-    const float glintSharpness = waterOptics.z;
     const float mirrorWobble   = waterOptics.w;
     const float3 deepColor    = waterDeepColor.rgb;
     const float3 shallowColor = waterShallowColor.rgb;
@@ -179,7 +179,11 @@ float4 main(PS_IN input) : SV_Target
     // mirror it up instead. Far away the sea is rough at pixel scale, so read a blurrier level of the sky.
     float3 R = reflect(-V, N);
     R.y = abs(R.y);
-    const float skyBlur = saturate(distanceToEye / (2.0f * waterWaveInfo.w)) * 4.0f;
+    // How rough this pixel is: the slopes of the waves too small to see here. A pixel covers more sea the farther it is and the flatter we look at it.
+    const float footprint = 1.0f / (max(pixelsPerUnit, 1e-6f) * max(V.y, 0.1f));
+    const float seaAlpha = SeaRoughness(footprint);   // GGX alpha: 0.02 is a near mirror, 1 is a matte surface
+    // The sky in a rougher mirror is blurrier: the sky's mip levels are prefiltered for roughness 0 to 1 (alpha = roughness squared).
+    const float skyBlur = 4.0f * sqrt(seaAlpha);
     // The sky may be turned, tinted and dimmed (Skybox settings): the mirror of it follows.
     float3 reflected = environmentMap.SampleLevel(linearSampler, SkyDirection(R), skyBlur).rgb * skyTint.rgb * skyTint.w;
     [branch]
@@ -202,9 +206,8 @@ float4 main(PS_IN input) : SV_Target
     const float3 lightColor = skyLight + lighting * dirColor.rgb;
     const float3 body = baseColor * lightColor;
 
-    // Sun glint: a tight Blinn-Phong highlight on the wave normals.
-    const float3 H = normalize(L + V);
-    const float3 glint = dirColor.rgb * dirDirection.w * glintStrength * pow(saturate(dot(N, H)), glintSharpness);
+    // The sun's reflection: a microfacet highlight (GGX, Smith, Fresnel). Close up it is a glitter of sharp sparks, far away one broad soft glow.
+    const float3 glint = dirColor.rgb * dirDirection.w * glintStrength * SunSpecular(N, V, L, seaAlpha);
 
     // Light shining THROUGH a wave crest toward the eye (looking toward the sun): the glowing turquoise edge of a wave.
     const float crestHeight = saturate(input.rest.z * 0.5f + 0.5f);   // 0 in a trough, 1 on a crest

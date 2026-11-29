@@ -7,7 +7,7 @@
 cbuffer WaterMaterial : register(b4) {
     float4 waterDeepColor;      // rgb = deep-water colour (linear), a = opacity of deep water
     float4 waterShallowColor;   // rgb = shallow-water colour (linear), a = refraction strength (fraction of the screen)
-    float4 waterOptics;         // x = reflectivity, y = glint strength, z = glint sharpness, w = mirror distortion
+    float4 waterOptics;         // x = reflectivity, y = sun highlight strength, z = unused, w = mirror distortion
     float4 waterDepthParams;    // x = fade distance, y = foam distance, z = foam strength, w = absorption
     float4 waterWaveInfo;       // x = unused, y = detail normal strength, z = detail scale, w = detail fade distance
     float4 waterFoamInfo;       // x = crest foam strength, y = crest foam threshold, z = scatter strength, w = debug view
@@ -17,6 +17,8 @@ cbuffer WaterMaterial : register(b4) {
     float4 waterShore;          // x = 1 when this body's depth map is bound to t15, yzw unused (the shore settings return with roadmap O6 and O7)
     float4 waterSeaPatch;       // xyz = size in metres of the three sea cascades' patches (OceanGpu::PatchSize), w = unused
     float4 waterFoam2;          // x = foam bubble scale, yzw unused (the trail of foam behind a crest returns with roadmap O8)
+    float4 waterSlopeInfo;      // x = slope variance of the ripples the sea does not carry, y = log2 of the finest wave number of the sea, z = log2 of the ripples' end (WaterBrdf.h)
+    float4 waterSlopeVariance[6];   // 24 values: the slope variance of the waves above each of 24 wave numbers (WaterBrdf::SlopeTable::variance)
 };
 
 // How deep the water is under each point of the body: a map baked on the CPU from the terrain (src/WaterShore.h),

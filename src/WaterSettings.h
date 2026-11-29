@@ -54,8 +54,7 @@ struct WaterSettings {
 	float reflectionDistortion = 0.04f;   // how far the waves wobble the mirror image (fraction of the screen)
 	float refraction = 0.035f;    // how far waves bend the view of the bottom (fraction of the screen). 0 = off, skips a screen copy
 	float scatter = 0.5f;         // glow of crests lit from behind
-	float glintStrength = 1.0f;   // brightness of the sun highlight
-	float glintSharpness = 128.0f;// higher = smaller, tighter highlight
+	float glintStrength = 1.0f;   // brightness of the sun highlight (1 = what the sun gives a sea this rough; how rough it is comes from the waves, not a setting)
 	float crestFoam = 0.5f;       // foam on the steepest wave crests (0 = shoreline foam only)
 	float crestFoamThreshold = 0.25f;   // higher = only the sharpest crests foam
 
@@ -75,7 +74,6 @@ struct WaterSettings {
 	static constexpr float kDetailMax = 2.0f, kDetailScaleMin = 0.1f, kDetailScaleMax = 4.0f;
 	static constexpr float kDetailDistanceMin = 10.0f, kDetailDistanceMax = 500.0f;
 	static constexpr float kGlintMax = 3.0f;
-	static constexpr float kSharpnessMin = 8.0f, kSharpnessMax = 512.0f;
 	static constexpr float kAbsorptionMin = 0.02f, kAbsorptionMax = 2.0f;
 	static constexpr float kFadeMin = 0.1f, kFadeMax = 20.0f;
 	static constexpr float kFoamDistanceMax = 5.0f;
@@ -130,7 +128,6 @@ inline void WaterSettings::Clamp()
 	detailDistance = std::clamp(detailDistance, kDetailDistanceMin, kDetailDistanceMax);
 	reflectivity = clamp01(reflectivity);
 	glintStrength = std::clamp(glintStrength, 0.0f, kGlintMax);
-	glintSharpness = std::clamp(glintSharpness, kSharpnessMin, kSharpnessMax);
 	crestFoam = clamp01(crestFoam);
 	crestFoamThreshold = clamp01(crestFoamThreshold);
 	meshDetail = std::clamp(meshDetail, 0, kMeshDetailMax);
@@ -164,7 +161,7 @@ inline void WaterSettings::VisitGroup(Group group, Self& a, const WaterSettings&
 		break;
 	case Group::Reflection:  WATER_FIELD(reflectivity); WATER_FIELD(reflectionMode); WATER_FIELD(reflectionDistortion); break;
 	case Group::Refraction:  WATER_FIELD(refraction); break;
-	case Group::Lighting:    WATER_FIELD(scatter); WATER_FIELD(glintStrength); WATER_FIELD(glintSharpness); break;
+	case Group::Lighting:    WATER_FIELD(scatter); WATER_FIELD(glintStrength); break;
 	case Group::Foam:
 		WATER_FIELD(foamIntensity); WATER_FIELD(foamDistance); WATER_FIELD(foamStrength); WATER_FIELD(foamScale);
 		WATER_FIELD(crestFoam); WATER_FIELD(crestFoamThreshold);
